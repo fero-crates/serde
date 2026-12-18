@@ -1,5 +1,5 @@
-//! A framework for serializing and deserializing values, as Rust's `serde`
-//! crate (with `'de` lifetimes and zero-copy deserialization).
+//! A framework for serializing and deserializing values, with `'de`
+//! lifetimes and zero-copy deserialization.
 //!
 //! Types implement [`Serialize`] and [`Deserialize<'de>`], usually with
 //! `#[derive(Serialize, Deserialize)]`; data formats ([`std::json`],
@@ -51,7 +51,7 @@
 //!
 //! # Attributes
 //!
-//! The derives take serde_derive's `#[serde(...)]` attributes:
+//! The derives support `#[serde(...)]` attributes:
 //!
 //! - on a struct or enum: `rename_all = "..."` (`lowercase`, `UPPERCASE`,
 //!   `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`,

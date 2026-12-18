@@ -1,7 +1,7 @@
-//! Serialize and Deserialize for std types beyond the primitives and
-//! collections, in the forms Rust's serde uses: addresses and paths as strings;
+//! Serialize and Deserialize implementations for standard library types
+//! beyond primitives and collections: addresses and paths as strings;
 //! Duration and SystemTime as structs; BinaryHeap, NonZero*, Cell, RefCell,
-//! Mutex, RwLock.
+//! Mutex, and RwLock.
 
 use std::{
     boxed::Box,
@@ -25,10 +25,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
     vec::Vec,
 };
+
 use crate::{
-        de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Unexpected, Visitor},
-        ser::{self, Serialize, SerializeSeq, SerializeStruct, Serializer},
-    };
+    de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Unexpected, Visitor},
+    ser::{self, Serialize, SerializeSeq, SerializeStruct, Serializer},
+};
 
 // --- As strings --------------------------------------------------------------
 
@@ -48,9 +49,7 @@ impl<'de, T: FromStr<Err = F>, F: Display> Visitor<'de> for ParseVisitor<T, F> {
     fn visit_str<E: Error>(self, v: &str) -> Result<T, E> {
         match v.parse::<T>() {
             Ok(x) => Ok(x),
-            Err(e) => Err(E::custom(
-                format_args!("invalid {}: {}", self.what, e),
-            )),
+            Err(e) => Err(E::custom(format_args!("invalid {}: {}", self.what, e))),
         }
     }
 }

@@ -2,9 +2,9 @@
 //! [`DeserializeSeed`] and [`Deserializer`] traits, and the [`Visitor`] a
 //! type gives a deserializer.
 //!
-//! This follows Rust's `serde::de` design with the `'de` lifetime, allowing
-//! zero-copy deserialization of borrowed types such as `&'de str` and
-//! `&'de [u8]` directly from the deserializer's input buffer.
+//! The `'de` lifetime enables zero-copy deserialization of borrowed types
+//! such as `&'de str` and `&'de [u8]` directly from the deserializer's input
+//! buffer.
 //!
 //! Deserialization goes in two directions. A type that implements
 //! [`Deserialize<'de>`] asks a [`Deserializer<'de>`] (the data format, such
@@ -67,9 +67,7 @@ pub trait Error: Sized + StdError {
     /// An error for input of the right kind but a wrong value: `unexp` is
     /// what was found, `exp` what was wanted.
     fn invalid_value(unexp: Unexpected, exp: &dyn Expected) -> Self {
-        Self::custom(
-            format_args!("invalid value: {}, expected {}", unexp, ExpectedText(exp)),
-        )
+        Self::custom(format_args!("invalid value: {}, expected {}", unexp, ExpectedText(exp)))
     }
 
     /// An error for a sequence or map with the wrong number of elements:

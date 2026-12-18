@@ -4,14 +4,25 @@
 //! This module is public only because the derived code calls it; it is
 //! not meant to be used otherwise, and may change.
 
-use std::{borrow::Cow, boxed::Box, fmt::{self, Formatter}, iter::{IntoIterator, Iterator}, marker::{PhantomData, Sized}, option::Option::{self, None, Some}, result::Result::{self, Err, Ok}, string::{String, ToString}, vec::Vec};
+use std::{
+    borrow::Cow,
+    boxed::Box,
+    fmt::{self, Formatter},
+    iter::{IntoIterator, Iterator},
+    marker::{PhantomData, Sized},
+    option::Option::{self, None, Some},
+    result::Result::{self, Err, Ok},
+    string::{String, ToString},
+    vec::Vec,
+};
+
 use crate::{
-        de::{
-            Deserialize, DeserializeSeed, Deserializer, EnumAccess, Error, MapAccess, SeqAccess,
-            Unexpected, VariantAccess, Visitor,
-        },
-        ser::{self, Serialize, SerializeMap, SerializeStruct, Serializer},
-    };
+    de::{
+        Deserialize, DeserializeSeed, Deserializer, EnumAccess, Error, MapAccess, SeqAccess,
+        Unexpected, VariantAccess, Visitor,
+    },
+    ser::{self, Serialize, SerializeMap, SerializeStruct, Serializer},
+};
 
 /// Returns the value of a field missing from the input: `None` for an
 /// `Option`, else a missing field error (as serde's `missing_field`).
