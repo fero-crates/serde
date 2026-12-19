@@ -35,7 +35,7 @@ use std::{
     vec::Vec,
 };
 
-/// The error type a [`Serializer`] returns, as serde's `ser::Error`.
+/// The error type a [`Serializer`] returns.
 ///
 /// [`Serialize`] implementations use it to make errors of whatever
 /// serializer they are running against, without knowing its error type.
@@ -176,8 +176,8 @@ pub trait Serializer: Sized {
     /// Serializes a `u64` (std's `Serialize` for `usize` calls this too).
     fn serialize_u64(self, v: u64) -> Result<Self::Ok, Self::Error>;
 
-    /// Serializes an `i128`. The default fails (as serde's: a format that
-    /// can hold one overrides it).
+    /// Serializes an `i128`. The default fails; a format that can hold one
+    /// overrides it.
     fn serialize_i128(self, v: i128) -> Result<Self::Ok, Self::Error> {
         let _ = v;
         Err(<Self::Error as Error>::custom("i128 is not supported"))
@@ -600,7 +600,7 @@ impl<T: Serialize> Serialize for Option<T> {
     }
 }
 
-/// As an enum: `Ok(v)` or `Err(e)` (serde's externally tagged form; JSON
+/// As an enum: `Ok(v)` or `Err(e)` (externally tagged; in JSON,
 /// `{"Ok": v}`).
 impl<T: Serialize, E: Serialize> Serialize for Result<T, E> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

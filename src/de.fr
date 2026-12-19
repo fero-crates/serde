@@ -44,12 +44,12 @@ use std::{
     vec::Vec,
 };
 
-/// The error type a [`Deserializer`] returns, as serde's `de::Error`.
+/// The error type a [`Deserializer`] returns.
 ///
 /// [`Deserialize`] implementations and [`Visitor`]s use it to make errors
 /// of whatever deserializer they are running against. Only
 /// [`custom`](Error::custom) must be implemented; the other constructors
-/// make serde's usual messages with it.
+/// build standard error messages with it.
 pub trait Error: Sized + StdError {
     /// Makes an error from a message, for a [`Deserialize`] implementation
     /// or [`Visitor`] that fails for a reason of its own.
@@ -187,7 +187,7 @@ impl<'a> Display for Unexpected<'a> {
 }
 
 /// What a deserializer expected, for the messages of [`Error`]'s
-/// constructors, as serde's `Expected`.
+/// constructors.
 ///
 /// Every [`Visitor`] is one (its [`expecting`](Visitor::expecting) text),
 /// which is why visitors pass `&self` as the expected value.
@@ -237,7 +237,7 @@ pub trait DeserializeOwned: for<'de> Deserialize<'de> {}
 
 impl<T> DeserializeOwned for T where T: for<'de> Deserialize<'de> {}
 
-/// Stateful deserialization, as serde's `DeserializeSeed`.
+/// Stateful deserialization.
 ///
 /// Unlike [`Deserialize`], this trait takes `self`, allowing context to be
 /// passed into deserialization. `PhantomData<T>` implements
@@ -467,8 +467,7 @@ pub trait Deserializer<'de>: Sized {
     }
 }
 
-/// Builds a value from what a [`Deserializer`] finds in the input, as
-/// serde's `Visitor`.
+/// Builds a value from what a [`Deserializer`] finds in the input.
 pub trait Visitor<'de>: Sized {
     /// The type of value this visitor builds.
     type Value;
@@ -844,7 +843,7 @@ pub trait VariantAccess<'de>: Sized {
     ) -> Result<V::Value, Self::Error>;
 }
 
-/// A value of any kind, read and thrown away, as serde's `IgnoredAny`.
+/// A value of any kind, read and thrown away.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IgnoredAny;
 

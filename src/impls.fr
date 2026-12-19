@@ -209,7 +209,7 @@ fn de_pair<'de, D: Deserializer<'de>>(
     Ok((x, y as u32))
 }
 
-/// `{"secs": .., "nanos": ..}`, as serde's.
+/// Serialized as `{"secs": .., "nanos": ..}`.
 impl Serialize for Duration {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         ser_pair(
@@ -230,8 +230,8 @@ impl<'de> Deserialize<'de> for Duration {
     }
 }
 
-/// `{"secs_since_epoch": .., "nanos_since_epoch": ..}`, as serde's (a time
-/// before the epoch is an error).
+/// Serialized as `{"secs_since_epoch": .., "nanos_since_epoch": ..}` (a
+/// time before the epoch is an error).
 impl Serialize for SystemTime {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self.duration_since(UNIX_EPOCH) {
@@ -259,7 +259,7 @@ impl<'de> Deserialize<'de> for SystemTime {
 
 // --- BinaryHeap --------------------------------------------------------------
 
-/// As a sequence (in no particular order), as serde's.
+/// Serialized as a sequence (in no particular order).
 impl<T: Serialize> Serialize for BinaryHeap<T> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut seq = s.serialize_seq(Some(self.len()))?;

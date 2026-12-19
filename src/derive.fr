@@ -1,16 +1,17 @@
 //! The derive macros `Serialize` and `Deserialize`, re-exported by
 //! [`crate`] with the traits of the same names.
 //!
-//! They make the code serde_derive makes, for structs (with named fields,
-//! tuple, newtype and unit structs) and enums, with the `#[serde(...)]`
-//! attributes `rename`, `rename_all`, `skip`, `skip_serializing`,
-//! `skip_deserializing`, `default` (or `default = "path"`),
-//! `skip_serializing_if`, `deny_unknown_fields` and `borrow`, and serde's
-//! four enum representations: externally tagged (`"Variant"` or
-//! `{"Variant": content}`, the default), internally tagged (`tag = "t"`:
-//! `{"t": "Variant", fields...}`), adjacently tagged (`tag = "t", content =
-//! "c"`: `{"t": "Variant", "c": content}`) and untagged (the content alone;
-//! reading tries the variants in order). See [`crate`] for examples.
+//! They generate serialization and deserialization implementations for
+//! structs (with named fields, tuple, newtype and unit structs) and enums,
+//! supporting the `#[serde(...)]` attributes `rename`, `rename_all`,
+//! `skip`, `skip_serializing`, `skip_deserializing`, `default` (or
+//! `default = "path"`), `skip_serializing_if`, `deny_unknown_fields` and
+//! `borrow`, as well as four enum representations: externally tagged
+//! (`"Variant"` or `{"Variant": content}`, the default), internally tagged
+//! (`tag = "t"`: `{"t": "Variant", fields...}`), adjacently tagged
+//! (`tag = "t", content = "c"`: `{"t": "Variant", "c": content}`) and
+//! untagged (the content alone; reading tries the variants in order). See
+//! [`crate`] for examples.
 //!
 //! Generated `Deserialize<'de>` implementations bind `'de` to outlive every
 //! lifetime parameter of the type (`impl<'de: 'a, 'a, ...> Deserialize<'de>`),
@@ -567,8 +568,7 @@ fn field_ref(is_enum: bool, b: &Binding) -> Code {
     }
 }
 
-/// Derives [`Serialize`](crate::Serialize) for a struct or enum,
-/// as serde_derive does.
+/// Derives [`Serialize`](crate::Serialize) for a struct or enum.
 #[derive_macro(Serialize, attrs = [serde])]
 pub fn serialize(t: &TypeInfo) -> Result<Code, Error> {
     let ia: Attrs = t.parse_attrs("serde")?;
@@ -863,8 +863,7 @@ fn ser_fields(t: &TypeInfo, v: &Variant, ia: &Attrs) -> Result<Code, Error> {
 
 // --- Deserialize -------------------------------------------------------------
 
-/// Derives [`Deserialize`](crate::Deserialize) for a struct or
-/// enum, as serde_derive does.
+/// Derives [`Deserialize`](crate::Deserialize) for a struct or enum.
 #[derive_macro(Deserialize, attrs = [serde])]
 pub fn deserialize(t: &TypeInfo) -> Result<Code, Error> {
     let de = c(DE);
