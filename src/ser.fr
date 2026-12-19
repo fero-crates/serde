@@ -25,7 +25,6 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     error::Error as StdError,
     fmt::Display,
-    iter::Iterator,
     marker::{PhantomData, Sized},
     option::Option::{self, None, Some},
     rc::Rc,

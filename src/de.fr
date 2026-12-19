@@ -98,7 +98,7 @@ pub trait Error: Sized + StdError {
 }
 
 fn one_of(names: &[&str]) -> String {
-    if names.len() == 0 {
+    if names.is_empty() {
         return "there are no fields".to_string();
     }
     let mut s = String::new();
@@ -903,7 +903,7 @@ impl<'de> Visitor<'de> for IgnoredAny {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<IgnoredAny, A::Error> {
-        while let Some(_) = seq.next_element::<IgnoredAny>()? {}
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
         Ok(IgnoredAny)
     }
 

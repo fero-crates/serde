@@ -9,7 +9,6 @@ use std::{
     cmp::Ord,
     collections::BinaryHeap,
     fmt::{self, Display, Formatter},
-    iter::Iterator,
     marker::{Copy, PhantomData, Sized},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
     num::{

@@ -152,7 +152,7 @@ impl Attrs {
 fn default_of(a: &Attrs) -> Code {
     match &a.default {
         Some(d) => {
-            if d.path.len() > 0 {
+            if !d.path.is_empty() {
                 c(format!("{}()", d.path).as_str())
             } else {
                 c("::std::default::Default::default()")
@@ -165,25 +165,25 @@ fn default_of(a: &Attrs) -> Code {
 // A name as rename_all says (serde's casing rules: fields are written in
 // snake_case, variants in PascalCase).
 fn renamed(name: &str, rule: &str, variant: bool) -> String {
-    if rule.len() == 0 {
+    if rule.is_empty() {
         return name.to_string();
     }
     let mut words: Vec<String> = Vec::new();
     if variant {
         let mut cur = String::new();
         for ch in name.chars() {
-            if ch.is_uppercase() && cur.len() > 0 {
+            if ch.is_uppercase() && !cur.is_empty() {
                 words.push(cur);
                 cur = String::new();
             }
             cur.push(ch);
         }
-        if cur.len() > 0 {
+        if !cur.is_empty() {
             words.push(cur);
         }
     } else {
         for w in name.split('_') {
-            if w.len() > 0 {
+            if !w.is_empty() {
                 words.push(w.to_string());
             }
         }
@@ -317,7 +317,7 @@ fn type_args(t: &TypeInfo, extra_lt: Option<&str>) -> Code {
     for p in g.params.iter() {
         ps.push(c(p.name.as_str()));
     }
-    if ps.len() == 0 {
+    if ps.is_empty() {
         return Code::new();
     }
     let inner = comma_join(ps.as_slice());
@@ -335,13 +335,13 @@ fn decl_params(t: &TypeInfo, extra_lt: Option<&str>) -> Code {
     for l in g.lifetimes.iter() {
         let mut x = c(l.name.as_str());
         let mut lbs: Vec<Code> = Vec::new();
-        if l.bounds.len() > 0 {
+        if !l.bounds.is_empty() {
             lbs.push(c(l.bounds.as_str()));
         }
         if let Some(lt) = extra_lt {
             lbs.push(c(lt));
         }
-        if lbs.len() > 0 {
+        if !lbs.is_empty() {
             x.push_str(":");
             for i in 0..lbs.len() {
                 if i > 0 {
@@ -361,14 +361,14 @@ fn decl_params(t: &TypeInfo, extra_lt: Option<&str>) -> Code {
             x.push_str(p.ty.as_str());
         } else {
             x.push_str(p.name.as_str());
-            if p.bounds.len() > 0 {
+            if !p.bounds.is_empty() {
                 x.push_str(":");
                 x.push_str(p.bounds.as_str());
             }
         }
         ps.push(x);
     }
-    if ps.len() == 0 {
+    if ps.is_empty() {
         return Code::new();
     }
     let inner = comma_join(ps.as_slice());
@@ -377,7 +377,7 @@ fn decl_params(t: &TypeInfo, extra_lt: Option<&str>) -> Code {
 
 fn where_clause(t: &TypeInfo) -> Code {
     let wc = t.generics().where_clause.as_str();
-    if wc.len() > 0 {
+    if !wc.is_empty() {
         let w = c(wc);
         quote! { where #w }
     } else {
@@ -397,13 +397,13 @@ fn impl_ser_for(t: &TypeInfo, extra_lt: Option<&str>, self_ty: Code, items: Code
     for l in g.lifetimes.iter() {
         let mut x = c(l.name.as_str());
         let mut lbs: Vec<Code> = Vec::new();
-        if l.bounds.len() > 0 {
+        if !l.bounds.is_empty() {
             lbs.push(c(l.bounds.as_str()));
         }
         if let Some(lt) = extra_lt {
             lbs.push(c(lt));
         }
-        if lbs.len() > 0 {
+        if !lbs.is_empty() {
             x.push_str(":");
             for i in 0..lbs.len() {
                 if i > 0 {
@@ -424,7 +424,7 @@ fn impl_ser_for(t: &TypeInfo, extra_lt: Option<&str>, self_ty: Code, items: Code
         } else {
             x.push_str(p.name.as_str());
             x.push_str(":");
-            if p.bounds.len() > 0 {
+            if !p.bounds.is_empty() {
                 x.push_str(p.bounds.as_str());
                 x.push_str("+");
             }
@@ -432,7 +432,7 @@ fn impl_ser_for(t: &TypeInfo, extra_lt: Option<&str>, self_ty: Code, items: Code
         }
         ps.push(x);
     }
-    let hdr = if ps.len() > 0 {
+    let hdr = if !ps.is_empty() {
         let inner = comma_join(ps.as_slice());
         quote! { impl<#inner> }
     } else {
@@ -452,7 +452,7 @@ fn impl_de_for(t: &TypeInfo, de_lt: &str, trait_path: &str, self_ty: Code, items
 
     // 'de: 'a + 'b + ... (outlives every lifetime parameter of the type).
     let mut de_param = c(de_lt);
-    if g.lifetimes.len() > 0 {
+    if !g.lifetimes.is_empty() {
         de_param.push_str(":");
         for i in 0..g.lifetimes.len() {
             if i > 0 {
@@ -465,7 +465,7 @@ fn impl_de_for(t: &TypeInfo, de_lt: &str, trait_path: &str, self_ty: Code, items
 
     for l in g.lifetimes.iter() {
         let mut x = c(l.name.as_str());
-        if l.bounds.len() > 0 {
+        if !l.bounds.is_empty() {
             x.push_str(":");
             x.push_str(l.bounds.as_str());
         }
@@ -481,7 +481,7 @@ fn impl_de_for(t: &TypeInfo, de_lt: &str, trait_path: &str, self_ty: Code, items
         } else {
             x.push_str(p.name.as_str());
             x.push_str(":");
-            if p.bounds.len() > 0 {
+            if !p.bounds.is_empty() {
                 x.push_str(p.bounds.as_str());
                 x.push_str("+");
             }
@@ -545,7 +545,7 @@ fn each_variant_ref<F: FnMut(&Variant) -> Result<Code, Error>>(
         let body = f(&t.variants()[0])?;
         return Ok(quote! { { #body } });
     }
-    if t.variants().len() == 0 {
+    if t.variants().is_empty() {
         return Ok(quote! { match *self {} });
     }
     let mut arms = Code::new();
@@ -1021,7 +1021,7 @@ fn struct_visitor(
     let de_lt_code = c(de_lt);
     let mut out = Code::new();
     let value = t.self_type();
-    let what = if prefix.len() > 0 {
+    let what = if !prefix.is_empty() {
         format!("struct variant {}::{}", t.name(), v.name())
     } else {
         format!("{} {}", if v.kind() == Kind::Unit { "unit struct" } else if v.kind() == Kind::Tuple { "tuple struct" } else { "struct" }, t.name())
@@ -1058,7 +1058,7 @@ fn struct_visitor(
             methods.push(&quote! { fn visit_unit<__E: #de::Error>(self) -> ::std::result::Result<#value, __E> { ::std::result::Result::Ok(#mv) } });
         }
         Kind::Tuple => {
-            if v.fields().len() == 1 && prefix.len() == 0 {
+            if v.fields().len() == 1 && prefix.is_empty() {
                 let f0 = &v.fields()[0];
                 let fa0: Attrs = f0.parse_attrs("serde")?;
                 let ty = f0.ty();
