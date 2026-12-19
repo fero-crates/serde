@@ -71,8 +71,10 @@
 //! variants in order).
 
 pub mod de;
+#[doc(hidden)]
 pub mod derive;
 mod impls;
+#[doc(hidden)]
 pub mod private;
 pub mod ser;
 
