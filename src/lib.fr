@@ -1,3 +1,5 @@
+#![deny(missing_docs)]
+
 //! A framework for serializing and deserializing values, with `'de`
 //! lifetimes and zero-copy deserialization.
 //!
@@ -53,14 +55,12 @@
 //!
 //! The derives support `#[serde(...)]` attributes:
 //!
-//! - on a struct or enum: `rename_all = "..."` (`lowercase`, `UPPERCASE`,
-//!   `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`,
-//!   `kebab-case`, `SCREAMING-KEBAB-CASE`), `deny_unknown_fields`, `default`
-//!   (missing fields from the type's `Default`), and the enum representations
-//!   below;
-//! - on a field: `rename = "name"`, `skip`, `skip_serializing`,
-//!   `skip_deserializing`, `default` or `default = "path"`,
-//!   `skip_serializing_if = "path"`, `borrow`;
+//! - on a struct or enum: `rename_all = "..."` (`lowercase`, `UPPERCASE`, `PascalCase`,
+//!   `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`),
+//!   `deny_unknown_fields`, `default` (missing fields from the type's `Default`), and the enum
+//!   representations below;
+//! - on a field: `rename = "name"`, `skip`, `skip_serializing`, `skip_deserializing`, `default` or
+//!   `default = "path"`, `skip_serializing_if = "path"`, `borrow`;
 //! - on a variant: `rename = "name"`.
 //!
 //! Enums are externally tagged by default (`"Variant"` or

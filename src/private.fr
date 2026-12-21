@@ -1279,10 +1279,7 @@ impl<'a, S: Serializer> Serializer for TaggedSerializer<'a, S> {
     }
 
     fn serialize_map(self, len: Option<usize>) -> Result<S::SerializeMap, S::Error> {
-        let n = match len {
-            Some(n) => Some(n + 1),
-            None => None,
-        };
+        let n = len.map(|n| n + 1);
         let mut m = self.delegate.serialize_map(n)?;
         m.serialize_entry(self.tag, self.variant)?;
         Ok(m)
