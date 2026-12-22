@@ -928,9 +928,8 @@ impl<'de> Deserialize<'de> for IgnoredAny {
 
 // Cap preallocation from untrusted size hints (1 MiB, as serde's cautious).
 fn cautious_size_hint<T>(hint: Option<usize>) -> usize {
-    let n = match hint {
-        Some(n) => n,
-        None => return 0,
+    let Some(n) = hint else {
+        return 0;
     };
     let elem = mem::size_of::<T>();
     let max_elems = if elem == 0 { 4096 } else { 1048576 / elem };
@@ -1871,9 +1870,8 @@ impl<'de, T0: Deserialize<'de>> Visitor<'de> for Tuple1Visitor<T0> {
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(T0,), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
         Ok((v0,))
     }
@@ -1902,13 +1900,11 @@ impl<'de, A: Deserialize<'de>, B: Deserialize<'de>> Visitor<'de> for Tuple2Visit
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(A, B), S::Error> {
-        let a = match s.next_element::<A>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(a) = s.next_element::<A>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let b = match s.next_element::<B>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(b) = s.next_element::<B>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
         Ok((a, b))
     }
@@ -1939,17 +1935,14 @@ impl<'de, A: Deserialize<'de>, B: Deserialize<'de>, C: Deserialize<'de>> Visitor
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(A, B, C), S::Error> {
-        let a = match s.next_element::<A>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(a) = s.next_element::<A>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let b = match s.next_element::<B>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(b) = s.next_element::<B>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let c = match s.next_element::<C>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(c) = s.next_element::<C>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
         Ok((a, b, c))
     }
@@ -1982,21 +1975,17 @@ impl<'de, T0: Deserialize<'de>, T1: Deserialize<'de>, T2: Deserialize<'de>, T3: 
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(T0, T1, T2, T3), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
         Ok((v0, v1, v2, v3))
     }
@@ -2035,25 +2024,20 @@ impl<
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(T0, T1, T2, T3, T4), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
         Ok((v0, v1, v2, v3, v4))
     }
@@ -2099,29 +2083,23 @@ impl<
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut s: S) -> Result<(T0, T1, T2, T3, T4, T5), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5))
     }
@@ -2172,33 +2150,26 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6))
     }
@@ -2251,37 +2222,29 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7))
     }
@@ -2338,41 +2301,32 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8))
     }
@@ -2431,45 +2385,35 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8, v9))
     }
@@ -2530,49 +2474,38 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10))
     }
@@ -2635,53 +2568,41 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
-        let v11 = match s.next_element::<T11>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(11, &self)),
+        let Some(v11) = s.next_element::<T11>()? else {
+            return Err(<S::Error as Error>::invalid_length(11, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11))
     }
@@ -2746,57 +2667,44 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
-        let v11 = match s.next_element::<T11>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(11, &self)),
+        let Some(v11) = s.next_element::<T11>()? else {
+            return Err(<S::Error as Error>::invalid_length(11, &self));
         };
-        let v12 = match s.next_element::<T12>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(12, &self)),
+        let Some(v12) = s.next_element::<T12>()? else {
+            return Err(<S::Error as Error>::invalid_length(12, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12))
     }
@@ -2863,61 +2771,47 @@ impl<
         self,
         mut s: S,
     ) -> Result<(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13), S::Error> {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
-        let v11 = match s.next_element::<T11>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(11, &self)),
+        let Some(v11) = s.next_element::<T11>()? else {
+            return Err(<S::Error as Error>::invalid_length(11, &self));
         };
-        let v12 = match s.next_element::<T12>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(12, &self)),
+        let Some(v12) = s.next_element::<T12>()? else {
+            return Err(<S::Error as Error>::invalid_length(12, &self));
         };
-        let v13 = match s.next_element::<T13>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(13, &self)),
+        let Some(v13) = s.next_element::<T13>()? else {
+            return Err(<S::Error as Error>::invalid_length(13, &self));
         };
         Ok((v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13))
     }
@@ -3037,65 +2931,50 @@ impl<
         ),
         S::Error,
     > {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
-        let v11 = match s.next_element::<T11>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(11, &self)),
+        let Some(v11) = s.next_element::<T11>()? else {
+            return Err(<S::Error as Error>::invalid_length(11, &self));
         };
-        let v12 = match s.next_element::<T12>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(12, &self)),
+        let Some(v12) = s.next_element::<T12>()? else {
+            return Err(<S::Error as Error>::invalid_length(12, &self));
         };
-        let v13 = match s.next_element::<T13>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(13, &self)),
+        let Some(v13) = s.next_element::<T13>()? else {
+            return Err(<S::Error as Error>::invalid_length(13, &self));
         };
-        let v14 = match s.next_element::<T14>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(14, &self)),
+        let Some(v14) = s.next_element::<T14>()? else {
+            return Err(<S::Error as Error>::invalid_length(14, &self));
         };
         Ok((
             v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14,
@@ -3259,69 +3138,53 @@ impl<
         ),
         S::Error,
     > {
-        let v0 = match s.next_element::<T0>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(0, &self)),
+        let Some(v0) = s.next_element::<T0>()? else {
+            return Err(<S::Error as Error>::invalid_length(0, &self));
         };
-        let v1 = match s.next_element::<T1>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(1, &self)),
+        let Some(v1) = s.next_element::<T1>()? else {
+            return Err(<S::Error as Error>::invalid_length(1, &self));
         };
-        let v2 = match s.next_element::<T2>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(2, &self)),
+        let Some(v2) = s.next_element::<T2>()? else {
+            return Err(<S::Error as Error>::invalid_length(2, &self));
         };
-        let v3 = match s.next_element::<T3>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(3, &self)),
+        let Some(v3) = s.next_element::<T3>()? else {
+            return Err(<S::Error as Error>::invalid_length(3, &self));
         };
-        let v4 = match s.next_element::<T4>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(4, &self)),
+        let Some(v4) = s.next_element::<T4>()? else {
+            return Err(<S::Error as Error>::invalid_length(4, &self));
         };
-        let v5 = match s.next_element::<T5>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(5, &self)),
+        let Some(v5) = s.next_element::<T5>()? else {
+            return Err(<S::Error as Error>::invalid_length(5, &self));
         };
-        let v6 = match s.next_element::<T6>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(6, &self)),
+        let Some(v6) = s.next_element::<T6>()? else {
+            return Err(<S::Error as Error>::invalid_length(6, &self));
         };
-        let v7 = match s.next_element::<T7>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(7, &self)),
+        let Some(v7) = s.next_element::<T7>()? else {
+            return Err(<S::Error as Error>::invalid_length(7, &self));
         };
-        let v8 = match s.next_element::<T8>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(8, &self)),
+        let Some(v8) = s.next_element::<T8>()? else {
+            return Err(<S::Error as Error>::invalid_length(8, &self));
         };
-        let v9 = match s.next_element::<T9>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(9, &self)),
+        let Some(v9) = s.next_element::<T9>()? else {
+            return Err(<S::Error as Error>::invalid_length(9, &self));
         };
-        let v10 = match s.next_element::<T10>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(10, &self)),
+        let Some(v10) = s.next_element::<T10>()? else {
+            return Err(<S::Error as Error>::invalid_length(10, &self));
         };
-        let v11 = match s.next_element::<T11>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(11, &self)),
+        let Some(v11) = s.next_element::<T11>()? else {
+            return Err(<S::Error as Error>::invalid_length(11, &self));
         };
-        let v12 = match s.next_element::<T12>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(12, &self)),
+        let Some(v12) = s.next_element::<T12>()? else {
+            return Err(<S::Error as Error>::invalid_length(12, &self));
         };
-        let v13 = match s.next_element::<T13>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(13, &self)),
+        let Some(v13) = s.next_element::<T13>()? else {
+            return Err(<S::Error as Error>::invalid_length(13, &self));
         };
-        let v14 = match s.next_element::<T14>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(14, &self)),
+        let Some(v14) = s.next_element::<T14>()? else {
+            return Err(<S::Error as Error>::invalid_length(14, &self));
         };
-        let v15 = match s.next_element::<T15>()? {
-            Some(x) => x,
-            None => return Err(<S::Error as Error>::invalid_length(15, &self)),
+        let Some(v15) = s.next_element::<T15>()? else {
+            return Err(<S::Error as Error>::invalid_length(15, &self));
         };
         Ok((
             v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
