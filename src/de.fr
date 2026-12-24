@@ -8,7 +8,7 @@
 //!
 //! Deserialization goes in two directions. A type that implements
 //! [`Deserialize<'de>`] asks a [`Deserializer<'de>`] (the data format, such
-//! as [`std::json`](std::json)) for the kind of value it expects by calling
+//! as `json`) for the kind of value it expects by calling
 //! one of its `deserialize_*` methods, and passes a [`Visitor<'de>`]. The
 //! deserializer reads the input and calls the visitor's `visit_*` method
 //! for what it actually finds; the visitor builds the value, or returns an

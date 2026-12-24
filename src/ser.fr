@@ -4,7 +4,7 @@
 //! [`Serializer`] by calling the serializer's methods, one per kind of value
 //! in serde's data model (booleans, integers, floats, strings, bytes,
 //! options, unit, sequences, tuples, maps, structs and the four kinds of
-//! enum variants). A data format such as [`std::json`](std::json)
+//! enum variants). A data format such as `json`
 //! implements [`Serializer`] and decides how each kind of value is written.
 //!
 //! Compound values are written in three steps: a `serialize_*` method such
@@ -79,7 +79,7 @@ pub trait Serialize {
 ///
 /// The methods take `self` by value, so a serializer writes exactly one
 /// value; formats usually implement this trait for `&mut` a writer type
-/// ([`std::json`](std::json)'s is `&mut json::Serializer<W>`).
+/// (`json`'s is `&mut json::Serializer<W>`).
 ///
 /// Methods with default implementations forward to a wider method: the
 /// smaller integers to [`serialize_i64`](Serializer::serialize_i64) and

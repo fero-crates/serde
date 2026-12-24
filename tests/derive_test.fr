@@ -1,0 +1,486 @@
+use std::{
+    borrow::Cow,
+    boxed::Box,
+    error::Error as StdError,
+    fmt::{self, Display, Formatter},
+    option::Option::{self, None, Some},
+    result::Result::{self, Ok},
+    string::{String, ToString},
+    vec::Vec,
+};
+
+use serde::{
+    Deserialize, Serialize, de,
+    private::{Content, ContentDeserializer},
+    ser::{
+        self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
+        SerializeTupleStruct, SerializeTupleVariant, Serializer,
+    },
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TestError(String);
+
+impl Display for TestError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        f.write_str(self.0.as_str())
+    }
+}
+
+impl StdError for TestError {}
+
+impl ser::Error for TestError {
+    fn custom<T: Display>(msg: T) -> TestError {
+        TestError(msg.to_string())
+    }
+}
+
+impl de::Error for TestError {
+    fn custom<T: Display>(msg: T) -> TestError {
+        TestError(msg.to_string())
+    }
+}
+
+struct ContentSerializer;
+
+struct SeqSer {
+    items: Vec<Content<'static>>,
+}
+
+struct VariantSeqSer {
+    variant: String,
+    items: Vec<Content<'static>>,
+}
+
+struct MapSer {
+    entries: Vec<(Content<'static>, Content<'static>)>,
+    key: Option<Content<'static>>,
+}
+
+struct VariantMapSer {
+    variant: String,
+    entries: Vec<(Content<'static>, Content<'static>)>,
+}
+
+impl SerializeSeq for SeqSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), TestError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTuple for SeqSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), TestError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTupleStruct for SeqSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), TestError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTupleVariant for VariantSeqSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), TestError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        let mut entries = Vec::new();
+        entries.push((Content::String(self.variant), Content::Seq(self.items)));
+        Ok(Content::Map(entries))
+    }
+}
+
+impl SerializeMap for MapSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), TestError> {
+        self.key = Some(key.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), TestError> {
+        let k = self.key.take().unwrap();
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((k, v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Map(self.entries))
+    }
+}
+
+impl SerializeStruct for MapSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_field<T: Serialize + ?Sized>(
+        &mut self,
+        key: &str,
+        value: &T,
+    ) -> Result<(), TestError> {
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((Content::String(key.to_string()), v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Map(self.entries))
+    }
+}
+
+impl SerializeStructVariant for VariantMapSer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+
+    fn serialize_field<T: Serialize + ?Sized>(
+        &mut self,
+        key: &str,
+        value: &T,
+    ) -> Result<(), TestError> {
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((Content::String(key.to_string()), v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, TestError> {
+        let mut outer = Vec::new();
+        outer.push((Content::String(self.variant), Content::Map(self.entries)));
+        Ok(Content::Map(outer))
+    }
+}
+
+impl Serializer for ContentSerializer {
+    type Ok = Content<'static>;
+    type Error = TestError;
+    type SerializeSeq = SeqSer;
+    type SerializeTuple = SeqSer;
+    type SerializeTupleStruct = SeqSer;
+    type SerializeTupleVariant = VariantSeqSer;
+    type SerializeMap = MapSer;
+    type SerializeStruct = MapSer;
+    type SerializeStructVariant = VariantMapSer;
+
+    fn serialize_bool(self, v: bool) -> Result<Content<'static>, TestError> {
+        Ok(Content::Bool(v))
+    }
+
+    fn serialize_i64(self, v: i64) -> Result<Content<'static>, TestError> {
+        Ok(Content::I64(v))
+    }
+
+    fn serialize_u64(self, v: u64) -> Result<Content<'static>, TestError> {
+        Ok(Content::U64(v))
+    }
+
+    fn serialize_f64(self, v: f64) -> Result<Content<'static>, TestError> {
+        Ok(Content::F64(v))
+    }
+
+    fn serialize_str(self, v: &str) -> Result<Content<'static>, TestError> {
+        Ok(Content::String(v.to_string()))
+    }
+
+    fn serialize_bytes(self, v: &[u8]) -> Result<Content<'static>, TestError> {
+        Ok(Content::ByteBuf(v.to_vec()))
+    }
+
+    fn serialize_none(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::None)
+    }
+
+    fn serialize_some<T: Serialize + ?Sized>(
+        self,
+        value: &T,
+    ) -> Result<Content<'static>, TestError> {
+        Ok(Content::Some(Box::new(value.serialize(ContentSerializer)?)))
+    }
+
+    fn serialize_unit(self) -> Result<Content<'static>, TestError> {
+        Ok(Content::Unit)
+    }
+
+    fn serialize_unit_struct(self, _name: &str) -> Result<Content<'static>, TestError> {
+        Ok(Content::Unit)
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+    ) -> Result<Content<'static>, TestError> {
+        Ok(Content::String(variant.to_string()))
+    }
+
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(
+        self,
+        _name: &str,
+        value: &T,
+    ) -> Result<Content<'static>, TestError> {
+        Ok(Content::Newtype(Box::new(
+            value.serialize(ContentSerializer)?,
+        )))
+    }
+
+    fn serialize_newtype_variant<T: Serialize + ?Sized>(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        value: &T,
+    ) -> Result<Content<'static>, TestError> {
+        let mut entries = Vec::new();
+        entries.push((
+            Content::String(variant.to_string()),
+            value.serialize(ContentSerializer)?,
+        ));
+        Ok(Content::Map(entries))
+    }
+
+    fn serialize_seq(self, _len: Option<usize>) -> Result<SeqSer, TestError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple(self, _len: usize) -> Result<SeqSer, TestError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple_struct(self, _name: &str, _len: usize) -> Result<SeqSer, TestError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        _len: usize,
+    ) -> Result<VariantSeqSer, TestError> {
+        Ok(VariantSeqSer {
+            variant: variant.to_string(),
+            items: Vec::new(),
+        })
+    }
+
+    fn serialize_map(self, _len: Option<usize>) -> Result<MapSer, TestError> {
+        Ok(MapSer {
+            entries: Vec::new(),
+            key: None,
+        })
+    }
+
+    fn serialize_struct(self, _name: &str, _len: usize) -> Result<MapSer, TestError> {
+        Ok(MapSer {
+            entries: Vec::new(),
+            key: None,
+        })
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        _len: usize,
+    ) -> Result<VariantMapSer, TestError> {
+        Ok(VariantMapSer {
+            variant: variant.to_string(),
+            entries: Vec::new(),
+        })
+    }
+}
+
+fn roundtrip<T: Serialize + for<'de> Deserialize<'de>>(value: &T) -> Result<T, TestError> {
+    let content = value.serialize(ContentSerializer)?;
+    T::deserialize(ContentDeserializer::<TestError>::new(content))
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DerivedUser {
+    user_name: String,
+    #[serde(default)]
+    login_count: u32,
+    #[serde(rename = "active")]
+    is_active: bool,
+    #[serde(skip)]
+    cached_flag: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct UnitStruct;
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct NewtypeStruct(i32);
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct TupleStruct(u32, String);
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+enum ExternalEnum {
+    Empty,
+    Single(i32),
+    Pair(i32, String),
+    Named { x: i32, y: i32 },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "kind")]
+enum InternalEnum {
+    Ping,
+    Message { body: String },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "t", content = "c")]
+enum AdjacentEnum {
+    Empty,
+    Value(i32),
+    Pair(i32, String),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(untagged)]
+enum UntaggedEnum {
+    Num(i64),
+    Text(String),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct Borrowed<'a> {
+    slice: &'a str,
+    #[serde(borrow)]
+    cow: Cow<'a, str>,
+}
+
+#[test]
+fn derive_structs_and_attributes() {
+    let user = DerivedUser {
+        user_name: "alice".to_string(),
+        login_count: 3,
+        is_active: true,
+        cached_flag: false,
+    };
+    assert_eq!(roundtrip(&user), Ok(user));
+
+    // rename_all, rename, default, skip
+    let raw_user = Content::Map(
+        vec![
+        (
+            Content::String("userName".to_string()),
+            Content::String("bob".to_string()),
+        ),
+        (Content::String("active".to_string()), Content::Bool(false)),
+    ],
+    );
+    let decoded =
+        DerivedUser::deserialize(ContentDeserializer::<TestError>::new(raw_user)).unwrap();
+    assert_eq!(
+        decoded,
+        DerivedUser {
+            user_name: "bob".to_string(),
+            login_count: 0,
+            is_active: false,
+            cached_flag: false,
+        }
+    );
+
+    // deny_unknown_fields rejects extra key
+    let bad_user = Content::Map(
+        vec![
+        (
+            Content::String("userName".to_string()),
+            Content::String("bob".to_string()),
+        ),
+        (Content::String("active".to_string()), Content::Bool(true)),
+        (Content::String("extra".to_string()), Content::I32(1)),
+    ],
+    );
+    assert!(DerivedUser::deserialize(ContentDeserializer::<TestError>::new(bad_user)).is_err());
+
+    assert_eq!(roundtrip(&UnitStruct), Ok(UnitStruct));
+    assert_eq!(roundtrip(&NewtypeStruct(7)), Ok(NewtypeStruct(7)));
+    assert_eq!(
+        roundtrip(&TupleStruct(1, "hi".to_string())),
+        Ok(TupleStruct(1, "hi".to_string()))
+    );
+}
+
+#[test]
+fn derive_enum_representations() {
+    assert_eq!(roundtrip(&ExternalEnum::Empty), Ok(ExternalEnum::Empty));
+    assert_eq!(
+        roundtrip(&ExternalEnum::Single(5)),
+        Ok(ExternalEnum::Single(5))
+    );
+    let pair = ExternalEnum::Pair(1, "a".to_string());
+    assert_eq!(roundtrip(&pair), Ok(pair));
+    let named = ExternalEnum::Named { x: 2, y: 3 };
+    assert_eq!(roundtrip(&named), Ok(named));
+
+    assert_eq!(roundtrip(&InternalEnum::Ping), Ok(InternalEnum::Ping));
+    let msg = InternalEnum::Message {
+        body: "hello".to_string(),
+    };
+    assert_eq!(roundtrip(&msg), Ok(msg));
+
+    assert_eq!(roundtrip(&AdjacentEnum::Empty), Ok(AdjacentEnum::Empty));
+    assert_eq!(
+        roundtrip(&AdjacentEnum::Value(9)),
+        Ok(AdjacentEnum::Value(9))
+    );
+    let apair = AdjacentEnum::Pair(4, "four".to_string());
+    assert_eq!(roundtrip(&apair), Ok(apair));
+
+    assert_eq!(
+        roundtrip(&UntaggedEnum::Num(42)),
+        Ok(UntaggedEnum::Num(42))
+    );
+    let txt = UntaggedEnum::Text("world".to_string());
+    assert_eq!(roundtrip(&txt), Ok(txt));
+}
+
+#[test]
+fn derive_zero_copy_borrowing() {
+    let raw = Content::Map(
+        vec![
+        (Content::Str("slice"), Content::Str("hello")),
+        (Content::Str("cow"), Content::Str("world")),
+    ],
+    );
+    let b = Borrowed::deserialize(ContentDeserializer::<TestError>::new(raw)).unwrap();
+    assert_eq!(b.slice, "hello");
+    assert_eq!(b.cow, Cow::Borrowed("world"));
+}
