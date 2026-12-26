@@ -78,12 +78,24 @@ pub trait Error: Sized + StdError {
 
     /// An error for an enum variant that is not one of `expected`.
     fn unknown_variant(variant: &str, expected: &[&str]) -> Self {
-        Self::custom(format_args!("unknown variant `{}`, {}", variant, one_of(expected)))
+        Self::custom(
+            format_args!(
+            "unknown variant `{}`, {}",
+            variant,
+            one_of(expected, "variants")
+        ),
+        )
     }
 
     /// An error for a struct field that is not one of `expected`.
     fn unknown_field(field: &str, expected: &[&str]) -> Self {
-        Self::custom(format_args!("unknown field `{}`, {}", field, one_of(expected)))
+        Self::custom(
+            format_args!(
+            "unknown field `{}`, {}",
+            field,
+            one_of(expected, "fields")
+        ),
+        )
     }
 
     /// An error for a struct field missing from the input.
@@ -97,9 +109,9 @@ pub trait Error: Sized + StdError {
     }
 }
 
-fn one_of(names: &[&str]) -> String {
+fn one_of(names: &[&str], kind: &str) -> String {
     if names.is_empty() {
-        return "there are no fields".to_string();
+        return format!("there are no {}", kind);
     }
     let mut s = String::new();
     s.push_str(if names.len() == 1 {
@@ -468,6 +480,47 @@ pub trait Deserializer<'de>: Sized {
 }
 
 /// Builds a value from what a [`Deserializer`] finds in the input.
+///
+/// # Examples
+///
+/// ```fero
+/// use std::fmt::{self, Formatter};
+///
+/// use serde::{
+///     DeserializeOwned,
+///     de::{self, Deserialize, Deserializer, Unexpected, Visitor},
+/// };
+///
+/// #[derive(Debug, PartialEq)]
+/// struct Positive(u64);
+///
+/// struct PositiveVisitor;
+///
+/// impl<'de> Visitor<'de> for PositiveVisitor {
+///     type Value = Positive;
+///
+///     fn expecting(&self, f: &mut Formatter) -> fmt::Result {
+///         f.write_str("a positive integer")
+///     }
+///
+///     fn visit_u64<E: de::Error>(self, v: u64) -> Result<Positive, E> {
+///         if v == 0 {
+///             return Err(E::invalid_value(Unexpected::Unsigned(v), &self));
+///         }
+///         Ok(Positive(v))
+///     }
+/// }
+///
+/// impl<'de> Deserialize<'de> for Positive {
+///     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Positive, D::Error> {
+///         d.deserialize_u64(PositiveVisitor)
+///     }
+/// }
+///
+/// fn assert_deserialize<T: DeserializeOwned>() {}
+/// assert_deserialize::<Positive>();
+/// assert_eq!(Positive(7).0, 7);
+/// ```
 pub trait Visitor<'de>: Sized {
     /// The type of value this visitor builds.
     type Value;
@@ -1075,10 +1128,14 @@ impl<'de, T: FromI128> Visitor<'de> for IntVisitor<T> {
     }
 
     fn visit_f64<E: Error>(self, v: f64) -> Result<T, E> {
-        if v != v.trunc() || v < self.lo as f64 || v > self.hi as f64 {
+        if !v.is_finite() || v != v.trunc() || v < self.lo as f64 || v > self.hi as f64 {
             return Err(E::invalid_type(Unexpected::Float(v), &self));
         }
-        Ok(T::from_i128(v as i128))
+        let w = v as i128;
+        if w < self.lo || w > self.hi {
+            return Err(E::invalid_type(Unexpected::Float(v), &self));
+        }
+        Ok(T::from_i128(w))
     }
 }
 
@@ -1263,11 +1320,6 @@ impl<'de> Visitor<'de> for F64Visitor {
 
     fn visit_f64<E: Error>(self, v: f64) -> Result<f64, E> {
         Ok(v)
-    }
-
-    // (A format without NaN and the infinities writes them as null.)
-    fn visit_unit<E: Error>(self) -> Result<f64, E> {
-        Ok(0.0 / 0.0)
     }
 }
 

@@ -250,7 +250,9 @@ impl Serialize for SystemTime {
 impl<'de> Deserialize<'de> for SystemTime {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<SystemTime, D::Error> {
         let (secs, nanos) = de_pair(d, "SystemTime", "secs_since_epoch", "nanos_since_epoch")?;
-        Ok(UNIX_EPOCH + Duration::new(secs, nanos))
+        UNIX_EPOCH
+            .checked_add(Duration::new(secs, nanos))
+            .ok_or_else(|| <D::Error as Error>::custom("overflow deserializing SystemTime"))
     }
 }
 

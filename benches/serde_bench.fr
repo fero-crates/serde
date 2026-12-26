@@ -1,0 +1,425 @@
+use std::{
+    bench::{Bencher, black_box},
+    borrow::Cow,
+    boxed::Box,
+    collections::BTreeMap,
+    error::Error as StdError,
+    fmt::{self, Display, Formatter},
+};
+
+use serde::{
+    Deserialize, Serialize, de,
+    private::{Content, ContentDeserializer, ContentRefDeserializer},
+    ser::{
+        self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
+        SerializeTupleStruct, SerializeTupleVariant, Serializer,
+    },
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BenchError(String);
+
+impl Display for BenchError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        f.write_str(self.0.as_str())
+    }
+}
+
+impl StdError for BenchError {}
+
+impl ser::Error for BenchError {
+    fn custom<T: Display>(msg: T) -> BenchError {
+        BenchError(msg.to_string())
+    }
+}
+
+impl de::Error for BenchError {
+    fn custom<T: Display>(msg: T) -> BenchError {
+        BenchError(msg.to_string())
+    }
+}
+
+struct ContentSerializer;
+
+struct SeqSer {
+    items: Vec<Content<'static>>,
+}
+
+struct VariantSeqSer {
+    variant: String,
+    items: Vec<Content<'static>>,
+}
+
+struct MapSer {
+    entries: Vec<(Content<'static>, Content<'static>)>,
+    key: Option<Content<'static>>,
+}
+
+struct VariantMapSer {
+    variant: String,
+    entries: Vec<(Content<'static>, Content<'static>)>,
+}
+
+impl SerializeSeq for SeqSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), BenchError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTuple for SeqSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), BenchError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTupleStruct for SeqSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), BenchError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Seq(self.items))
+    }
+}
+
+impl SerializeTupleVariant for VariantSeqSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), BenchError> {
+        self.items.push(value.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        let mut entries = Vec::new();
+        entries.push((Content::String(self.variant), Content::Seq(self.items)));
+        Ok(Content::Map(entries))
+    }
+}
+
+impl SerializeMap for MapSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), BenchError> {
+        self.key = Some(key.serialize(ContentSerializer)?);
+        Ok(())
+    }
+
+    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), BenchError> {
+        let k = self.key.take().unwrap();
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((k, v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Map(self.entries))
+    }
+}
+
+impl SerializeStruct for MapSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_field<T: Serialize + ?Sized>(
+        &mut self,
+        key: &str,
+        value: &T,
+    ) -> Result<(), BenchError> {
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((Content::String(key.to_string()), v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Map(self.entries))
+    }
+}
+
+impl SerializeStructVariant for VariantMapSer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+
+    fn serialize_field<T: Serialize + ?Sized>(
+        &mut self,
+        key: &str,
+        value: &T,
+    ) -> Result<(), BenchError> {
+        let v = value.serialize(ContentSerializer)?;
+        self.entries.push((Content::String(key.to_string()), v));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Content<'static>, BenchError> {
+        let mut outer = Vec::new();
+        outer.push((Content::String(self.variant), Content::Map(self.entries)));
+        Ok(Content::Map(outer))
+    }
+}
+
+impl Serializer for ContentSerializer {
+    type Ok = Content<'static>;
+    type Error = BenchError;
+    type SerializeSeq = SeqSer;
+    type SerializeTuple = SeqSer;
+    type SerializeTupleStruct = SeqSer;
+    type SerializeTupleVariant = VariantSeqSer;
+    type SerializeMap = MapSer;
+    type SerializeStruct = MapSer;
+    type SerializeStructVariant = VariantMapSer;
+
+    fn serialize_bool(self, v: bool) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Bool(v))
+    }
+
+    fn serialize_i64(self, v: i64) -> Result<Content<'static>, BenchError> {
+        Ok(Content::I64(v))
+    }
+
+    fn serialize_u64(self, v: u64) -> Result<Content<'static>, BenchError> {
+        Ok(Content::U64(v))
+    }
+
+    fn serialize_f64(self, v: f64) -> Result<Content<'static>, BenchError> {
+        Ok(Content::F64(v))
+    }
+
+    fn serialize_str(self, v: &str) -> Result<Content<'static>, BenchError> {
+        Ok(Content::String(v.to_string()))
+    }
+
+    fn serialize_bytes(self, v: &[u8]) -> Result<Content<'static>, BenchError> {
+        Ok(Content::ByteBuf(v.to_vec()))
+    }
+
+    fn serialize_none(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::None)
+    }
+
+    fn serialize_some<T: Serialize + ?Sized>(
+        self,
+        value: &T,
+    ) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Some(Box::new(value.serialize(ContentSerializer)?)))
+    }
+
+    fn serialize_unit(self) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Unit)
+    }
+
+    fn serialize_unit_struct(self, _name: &str) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Unit)
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+    ) -> Result<Content<'static>, BenchError> {
+        Ok(Content::String(variant.to_string()))
+    }
+
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(
+        self,
+        _name: &str,
+        value: &T,
+    ) -> Result<Content<'static>, BenchError> {
+        Ok(Content::Newtype(Box::new(
+            value.serialize(ContentSerializer)?,
+        )))
+    }
+
+    fn serialize_newtype_variant<T: Serialize + ?Sized>(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        value: &T,
+    ) -> Result<Content<'static>, BenchError> {
+        let mut entries = Vec::new();
+        entries.push((
+            Content::String(variant.to_string()),
+            value.serialize(ContentSerializer)?,
+        ));
+        Ok(Content::Map(entries))
+    }
+
+    fn serialize_seq(self, _len: Option<usize>) -> Result<SeqSer, BenchError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple(self, _len: usize) -> Result<SeqSer, BenchError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple_struct(self, _name: &str, _len: usize) -> Result<SeqSer, BenchError> {
+        Ok(SeqSer { items: Vec::new() })
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        _len: usize,
+    ) -> Result<VariantSeqSer, BenchError> {
+        Ok(VariantSeqSer {
+            variant: variant.to_string(),
+            items: Vec::new(),
+        })
+    }
+
+    fn serialize_map(self, _len: Option<usize>) -> Result<MapSer, BenchError> {
+        Ok(MapSer {
+            entries: Vec::new(),
+            key: None,
+        })
+    }
+
+    fn serialize_struct(self, _name: &str, _len: usize) -> Result<MapSer, BenchError> {
+        Ok(MapSer {
+            entries: Vec::new(),
+            key: None,
+        })
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _name: &str,
+        _variant_index: u32,
+        variant: &str,
+        _len: usize,
+    ) -> Result<VariantMapSer, BenchError> {
+        Ok(VariantMapSer {
+            variant: variant.to_string(),
+            entries: Vec::new(),
+        })
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    record_id: u64,
+    label: String,
+    active: bool,
+    score: f64,
+    tags: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+enum Event {
+    Click { x: i32, y: i32 },
+    Scroll { delta: f64 },
+    Close,
+}
+
+#[derive(Serialize, Deserialize)]
+struct BorrowedRecord<'a> {
+    name: &'a str,
+    #[serde(borrow)]
+    title: Cow<'a, str>,
+}
+
+fn sample_record() -> Record {
+    Record {
+        record_id: 42,
+        label: "serde-bench".to_string(),
+        active: true,
+        score: 99.5,
+        tags: vec!["fast".to_string(), "typed".to_string(), "fero".to_string()],
+    }
+}
+
+#[bench]
+fn bench_serialize_derive_struct(b: &mut Bencher) {
+    let rec = sample_record();
+    b.iter(|| {
+        let content = black_box(&rec).serialize(ContentSerializer).unwrap();
+        black_box(content)
+    });
+}
+
+#[bench]
+fn bench_deserialize_derive_struct(b: &mut Bencher) {
+    let content = sample_record().serialize(ContentSerializer).unwrap();
+    b.iter(|| {
+        let rec = Record::deserialize(ContentRefDeserializer::<BenchError>::new(black_box(
+            &content,
+        )))
+        .unwrap();
+        black_box(rec.record_id)
+    });
+}
+
+#[bench]
+fn bench_roundtrip_tagged_events(b: &mut Bencher) {
+    let events = vec![
+        Event::Click { x: 10, y: 20 },
+        Event::Scroll { delta: -3.5 },
+        Event::Close,
+    ];
+    b.iter(|| {
+        let content = black_box(&events).serialize(ContentSerializer).unwrap();
+        let back =
+            Vec::<Event>::deserialize(ContentDeserializer::<BenchError>::new(content)).unwrap();
+        black_box(back.len())
+    });
+}
+
+#[bench]
+fn bench_deserialize_borrowed_zero_copy(b: &mut Bencher) {
+    let content = Content::Map(
+        vec![
+        (Content::Str("name"), Content::Str("Ada Lovelace")),
+        (Content::Str("title"), Content::Str("First Programmer")),
+    ],
+    );
+    b.iter(|| {
+        let rec = BorrowedRecord::deserialize(ContentRefDeserializer::<BenchError>::new(
+            black_box(&content),
+        ))
+        .unwrap();
+        black_box((rec.name.len(), rec.title.len()))
+    });
+}
+
+#[bench]
+fn bench_deserialize_btreemap(b: &mut Bencher) {
+    let mut map = BTreeMap::new();
+    for i in 0..32u64 {
+        map.insert(format!("key_{}", i), i * 10);
+    }
+    let content = map.serialize(ContentSerializer).unwrap();
+    b.iter(|| {
+        let back = BTreeMap::<String, u64>::deserialize(ContentRefDeserializer::<BenchError>::new(
+            black_box(&content),
+        ))
+        .unwrap();
+        black_box(back.len())
+    });
+}

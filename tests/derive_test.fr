@@ -383,6 +383,15 @@ struct Borrowed<'a> {
     slice: &'a str,
     #[serde(borrow)]
     cow: Cow<'a, str>,
+    #[serde(borrow = "'a")]
+    explicit_cow: Cow<'a, str>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum LowerEnum {
+    FirstItem,
+    SecondItem,
 }
 
 #[test]
@@ -478,9 +487,17 @@ fn derive_zero_copy_borrowing() {
         vec![
         (Content::Str("slice"), Content::Str("hello")),
         (Content::Str("cow"), Content::Str("world")),
+        (Content::Str("explicit_cow"), Content::Str("explicit")),
     ],
     );
     let b = Borrowed::deserialize(ContentDeserializer::<TestError>::new(raw)).unwrap();
     assert_eq!(b.slice, "hello");
     assert_eq!(b.cow, Cow::Borrowed("world"));
+    assert_eq!(b.explicit_cow, Cow::Borrowed("explicit"));
+
+    assert_eq!(roundtrip(&LowerEnum::FirstItem), Ok(LowerEnum::FirstItem));
+    match LowerEnum::SecondItem.serialize(ContentSerializer) {
+        Ok(Content::String(s)) => assert_eq!(s, "seconditem"),
+        other => panic!("unexpected serialized content: {:?}", other),
+    }
 }

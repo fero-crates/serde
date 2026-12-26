@@ -1119,7 +1119,7 @@ pub fn take_adjacent<'de, E: Error>(
                     Ok(s) => s.as_str(),
                     Err(_) => "?",
                 },
-                &[],
+                &[tag, key],
             ));
         }
     }

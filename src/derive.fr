@@ -25,9 +25,10 @@ use std::{
     clone::Clone,
     iter::Iterator,
     macros::{
-        AttrArgs, AttrValue, Binding, Code, Error, FromAttrValue, FromAttrs, Kind, TypeInfo,
-        TypeRef, Variant, quote,
+        AttrArgs, AttrValue, Binding, Code, Error, Field, FromAttrValue, FromAttrs, Kind, TypeInfo,
+        Variant, quote,
     },
+    marker::Copy,
     ops::FnMut,
     option::Option::{self, None, Some},
     result::Result::{self, Err, Ok},
@@ -45,10 +46,46 @@ const DE: &str = "::serde::de";
 
 // --- Attributes --------------------------------------------------------------
 
+// Supported #[serde(rename_all = "...")] casing rules.
+#[derive(Clone, Copy)]
+enum RenameRule {
+    Lower,
+    Upper,
+    Pascal,
+    Camel,
+    Snake,
+    ScreamingSnake,
+    Kebab,
+    ScreamingKebab,
+}
+
+impl FromAttrValue for RenameRule {
+    fn from_value(v: &AttrValue) -> Option<RenameRule> {
+        match v {
+            AttrValue::Str(s, _) => match s.as_str() {
+                "lowercase" => Some(RenameRule::Lower),
+                "UPPERCASE" => Some(RenameRule::Upper),
+                "PascalCase" => Some(RenameRule::Pascal),
+                "camelCase" => Some(RenameRule::Camel),
+                "snake_case" => Some(RenameRule::Snake),
+                "SCREAMING_SNAKE_CASE" => Some(RenameRule::ScreamingSnake),
+                "kebab-case" => Some(RenameRule::Kebab),
+                "SCREAMING-KEBAB-CASE" => Some(RenameRule::ScreamingKebab),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn expected() -> &'static str {
+        "one of \"lowercase\", \"UPPERCASE\", \"PascalCase\", \"camelCase\", \"snake_case\", \"SCREAMING_SNAKE_CASE\", \"kebab-case\", \"SCREAMING-KEBAB-CASE\""
+    }
+}
+
 // The #[serde(...)] settings of an item, field or variant.
 struct Attrs {
     rename: Option<String>,
-    rename_all: Option<String>,
+    rename_all: Option<RenameRule>,
     skip: bool,
     skip_serializing: bool,
     skip_deserializing: bool,
@@ -116,7 +153,7 @@ impl FromAttrs for Attrs {
     fn from_attrs(a: &mut AttrArgs) -> Result<Attrs, Error> {
         Ok(Attrs {
             rename: a.get::<Option<String>>("rename")?,
-            rename_all: a.get::<Option<String>>("rename_all")?,
+            rename_all: a.get::<Option<RenameRule>>("rename_all")?,
             skip: a.get::<bool>("skip")?,
             skip_serializing: a.get::<bool>("skip_serializing")?,
             skip_deserializing: a.get::<bool>("skip_deserializing")?,
@@ -140,11 +177,8 @@ impl Attrs {
         self.skip || self.skip_deserializing
     }
 
-    fn rule(&self) -> String {
-        match &self.rename_all {
-            Some(r) => r.clone(),
-            None => String::new(),
-        }
+    fn rule(&self) -> Option<RenameRule> {
+        self.rename_all
     }
 }
 
@@ -164,10 +198,10 @@ fn default_of(a: &Attrs) -> Code {
 
 // A name as rename_all says (serde's casing rules: fields are written in
 // snake_case, variants in PascalCase).
-fn renamed(name: &str, rule: &str, variant: bool) -> String {
-    if rule.is_empty() {
+fn renamed(name: &str, rule: Option<RenameRule>, variant: bool) -> String {
+    let Some(rule) = rule else {
         return name.to_string();
-    }
+    };
     let mut words: Vec<String> = Vec::new();
     if variant {
         let mut cur = String::new();
@@ -203,22 +237,16 @@ fn renamed(name: &str, rule: &str, variant: bool) -> String {
         out
     };
     match rule {
-        "lowercase" => {
-            if variant {
-                name.to_lowercase()
-            } else {
-                name.to_string()
-            }
-        }
-        "UPPERCASE" => name.to_uppercase(),
-        "PascalCase" => {
+        RenameRule::Lower => name.to_lowercase(),
+        RenameRule::Upper => name.to_uppercase(),
+        RenameRule::Pascal => {
             let mut s = String::new();
             for w in lower.iter() {
                 s.push_str(cap(w).as_str());
             }
             s
         }
-        "camelCase" => {
+        RenameRule::Camel => {
             let mut s = String::new();
             for i in 0..lower.len() {
                 if i == 0 {
@@ -229,16 +257,15 @@ fn renamed(name: &str, rule: &str, variant: bool) -> String {
             }
             s
         }
-        "snake_case" => lower.join("_"),
-        "SCREAMING_SNAKE_CASE" => lower.join("_").to_uppercase(),
-        "kebab-case" => lower.join("-"),
-        "SCREAMING-KEBAB-CASE" => lower.join("-").to_uppercase(),
-        _ => name.to_string(),
+        RenameRule::Snake => lower.join("_"),
+        RenameRule::ScreamingSnake => lower.join("_").to_uppercase(),
+        RenameRule::Kebab => lower.join("-"),
+        RenameRule::ScreamingKebab => lower.join("-").to_uppercase(),
     }
 }
 
 // What a field or variant is called in the data.
-fn data_name(name: &str, own: &Attrs, rule: &str, variant: bool) -> String {
+fn data_name(name: &str, own: &Attrs, rule: Option<RenameRule>, variant: bool) -> String {
     match &own.rename {
         Some(r) => r.clone(),
         None => renamed(name, rule, variant),
@@ -608,7 +635,7 @@ fn struct_fields(
         let key = data_name(
             b.field().ident().to_string().as_str(),
             &fa,
-            ia.rule().as_str(),
+            ia.rule(),
             false,
         );
         let field = quote! { #ser::#tr::serialize_field(&mut __st, #key, #br)?; };
@@ -646,7 +673,7 @@ fn ser_tagged(
     let ser = c(SER);
     let tname = t.name().to_string();
     let va: Attrs = v.parse_attrs("serde")?;
-    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule().as_str(), true);
+    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
     let bs = v.bindings();
     let st = c("SerializeStruct");
     let tu = c("SerializeTuple");
@@ -760,12 +787,7 @@ fn adjacent_content(t: &TypeInfo, v: &Variant, ia: &Attrs, vname: &str) -> Resul
             continue;
         }
         decls.push(quote! { #fname: &#slt_code #ty, });
-        let key = data_name(
-            f.ident().to_string().as_str(),
-            &fa,
-            ia.rule().as_str(),
-            false,
-        );
+        let key = data_name(f.ident().to_string().as_str(), &fa, ia.rule(), false);
         let field =
             quote! { #ser::SerializeStruct::serialize_field(&mut __st, #key, self.#fname)?; };
         match &fa.skip_serializing_if {
@@ -806,7 +828,7 @@ fn ser_fields(t: &TypeInfo, v: &Variant, ia: &Attrs) -> Result<Code, Error> {
     let variant = t.is_enum();
     let vi = num(v.index());
     let va: Attrs = v.parse_attrs("serde")?;
-    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule().as_str(), true);
+    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
     let bs = v.bindings();
     Ok(match v.kind() {
         Kind::Unit => {
@@ -948,7 +970,7 @@ fn field_names(v: &Variant, ia: &Attrs) -> Result<Vec<String>, Error> {
             out.push(data_name(
                 f.ident().to_string().as_str(),
                 &fa,
-                ia.rule().as_str(),
+                ia.rule(),
                 false,
             ));
         }
@@ -963,7 +985,7 @@ fn variant_names(t: &TypeInfo, ia: &Attrs) -> Result<Vec<String>, Error> {
         out.push(data_name(
             v.name().to_string().as_str(),
             &va,
-            ia.rule().as_str(),
+            ia.rule(),
             true,
         ));
     }
@@ -986,24 +1008,91 @@ fn made(v: &Variant) -> Code {
     v.construct(vals.as_slice())
 }
 
-// If a field has #[serde(borrow)] and is Cow<'a, str> or Cow<'a, [u8]>,
-// returns the DeserializeSeed that borrows directly from 'de.
-fn borrow_cow_seed(fa: &Attrs, ty: &TypeRef) -> Option<Code> {
-    if fa.borrow.is_none() {
-        return None;
+fn is_ident_byte(b: u8) -> bool {
+    b == b'_' || (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z')
+}
+
+fn ty_mentions_lifetime(ty_text: &str, lt: &str) -> bool {
+    let hay = ty_text.as_bytes();
+    let pat = lt.as_bytes();
+    if pat.is_empty() || hay.len() < pat.len() {
+        return false;
     }
-    if ty.last_name() != Some("Cow") {
-        return None;
+    let mut i = 0;
+    while i + pat.len() <= hay.len() {
+        if &hay[i..i + pat.len()] == pat {
+            let after = i + pat.len();
+            if after == hay.len() || !is_ident_byte(hay[after]) {
+                return true;
+            }
+        }
+        i += 1;
     }
-    let args = ty.args();
-    if args.len() != 1 {
-        return None;
+    false
+}
+
+// Validates #[serde(borrow)] / #[serde(borrow = "'a")] on field `f` and
+// returns the DeserializeSeed for Cow<'a, str> / Cow<'a, [u8]> when needed.
+fn borrow_cow_seed(t: &TypeInfo, f: &Field, fa: &Attrs) -> Result<Option<Code>, Error> {
+    let Some(b) = &fa.borrow else {
+        return Ok(None);
+    };
+    let lifetimes = &t.generics().lifetimes;
+    if lifetimes.is_empty() {
+        return Err(Error::at(
+            f,
+            "#[serde(borrow)] requires a lifetime parameter on the type",
+        ));
     }
-    match args[0].text() {
-        "str" => Some(c("::serde::private::BorrowCowStr")),
-        "[u8]" => Some(c("::serde::private::BorrowCowBytes")),
-        _ => None,
+    let mut requested: Vec<&str> = Vec::new();
+    if !b.lifetimes.is_empty() {
+        for part in b.lifetimes.as_str().split('+') {
+            let lt = part.trim();
+            if lt.is_empty() || !lt.starts_with('\'') || !has_lifetime(t, lt) {
+                return Err(Error::at(
+                    f,
+                    format!(
+                        "#[serde(borrow = {:?})] references unknown or invalid lifetime {:?}",
+                        b.lifetimes, lt
+                    )
+                        .as_str(),
+                ));
+            }
+            requested.push(lt);
+        }
     }
+    let ty = f.ty();
+    if ty.last_name() == Some("Cow") {
+        let args = ty.args();
+        if args.len() == 1 {
+            match args[0].text() {
+                "str" => return Ok(Some(c("::serde::private::BorrowCowStr"))),
+                "[u8]" => return Ok(Some(c("::serde::private::BorrowCowBytes"))),
+                _ => {}
+            }
+        }
+        return Err(Error::at(
+            f,
+            "#[serde(borrow)] on Cow is only supported for Cow<str> and Cow<[u8]>",
+        ));
+    }
+    let ty_text = ty.text();
+    let mentions_lt = if !requested.is_empty() {
+        requested
+            .iter()
+            .any(|lt| ty_mentions_lifetime(ty_text, *lt))
+    } else {
+        lifetimes
+            .iter()
+            .any(|l| ty_mentions_lifetime(ty_text, l.name.as_str()))
+    };
+    if !mentions_lt {
+        return Err(Error::at(
+            f,
+            "#[serde(borrow)] can only be used on fields whose type borrows from a lifetime parameter",
+        ));
+    }
+    Ok(None)
 }
 
 // A visitor (struct vis, declared already) building a struct or a variant
@@ -1040,7 +1129,7 @@ fn struct_visitor(
             seq.push(quote! { let #x: #ty = #d; });
         } else {
             let kn = num(k);
-            match borrow_cow_seed(&fa, ty) {
+            match borrow_cow_seed(t, f, &fa)? {
                 Some(seed) => {
                     seq.push(quote! { let #x: #ty = match #de::SeqAccess::next_element_seed(&mut __seq, #seed)? { ::std::option::Option::Some(::std::borrow::Cow::Borrowed(__v)) => ::std::borrow::Cow::Borrowed(__v), ::std::option::Option::Some(::std::borrow::Cow::Owned(__v)) => ::std::borrow::Cow::Owned(__v), ::std::option::Option::None => return ::std::result::Result::Err(<__A::Error as #de::Error>::invalid_length(#kn, &self)), }; });
                 }
@@ -1063,7 +1152,7 @@ fn struct_visitor(
                 let fa0: Attrs = f0.parse_attrs("serde")?;
                 let ty = f0.ty();
                 let x = local(0);
-                let read0 = match borrow_cow_seed(&fa0, ty) {
+                let read0 = match borrow_cow_seed(t, f0, &fa0)? {
                     Some(seed) => {
                         quote! { match #de::DeserializeSeed::deserialize(#seed, __e)? { ::std::borrow::Cow::Borrowed(__v) => ::std::borrow::Cow::Borrowed(__v), ::std::borrow::Cow::Owned(__v) => ::std::borrow::Cow::Owned(__v) } }
                     }
@@ -1082,7 +1171,7 @@ fn struct_visitor(
                 ia.deny_unknown_fields,
                 false,
             ));
-            methods.push(&visit_map(de_lt, v, ia, &fid, &value, &mv)?);
+            methods.push(&visit_map(t, de_lt, v, ia, &fid, &value, &mv)?);
         }
     }
     out.push(&visitor_impl(
@@ -1098,6 +1187,7 @@ fn struct_visitor(
 // an error with deny_unknown_fields), missing ones from their defaults or
 // missing_field (None for an Option).
 fn visit_map(
+    t: &TypeInfo,
     de_lt: &str,
     v: &Variant,
     ia: &Attrs,
@@ -1116,18 +1206,13 @@ fn visit_map(
         let fa: Attrs = f.parse_attrs("serde")?;
         let ty = f.ty();
         let x = local(i);
-        let dn = data_name(
-            f.ident().to_string().as_str(),
-            &fa,
-            ia.rule().as_str(),
-            false,
-        );
+        let dn = data_name(f.ident().to_string().as_str(), &fa, ia.rule(), false);
         if !fa.skip_de() {
             lets.push(
                 quote! { let mut #x: ::std::option::Option<#ty> = ::std::option::Option::None; },
             );
             let fk = c(format!("__f{}", k).as_str());
-            let read_val = match borrow_cow_seed(&fa, ty) {
+            let read_val = match borrow_cow_seed(t, f, &fa)? {
                 Some(seed) => {
                     quote! { match #de::MapAccess::next_value_seed(&mut __map, #seed)? { ::std::borrow::Cow::Borrowed(__v) => ::std::borrow::Cow::Borrowed(__v), ::std::borrow::Cow::Owned(__v) => ::std::borrow::Cow::Owned(__v) } }
                 }
@@ -1243,7 +1328,7 @@ fn enum_visitor(t: &TypeInfo, de_lt: &str, ia: &Attrs, vis: &Code) -> Result<Cod
                     let f0 = &v.fields()[0];
                     let fa0: Attrs = f0.parse_attrs("serde")?;
                     let ty = f0.ty();
-                    match borrow_cow_seed(&fa0, ty) {
+                    match borrow_cow_seed(t, f0, &fa0)? {
                         Some(seed) => {
                             quote! { match #de::VariantAccess::newtype_variant_seed(__va, #seed)? { ::std::borrow::Cow::Borrowed(__v) => ::std::result::Result::Ok(#path(::std::borrow::Cow::Borrowed(__v))), ::std::borrow::Cow::Owned(__v) => ::std::result::Result::Ok(#path(::std::borrow::Cow::Owned(__v))) } }
                         }
@@ -1311,7 +1396,7 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
     for v in t.variants().iter() {
         let path = v.path();
         let va: Attrs = v.parse_attrs("serde")?;
-        let vname = data_name(v.name().to_string().as_str(), &va, ia.rule().as_str(), true);
+        let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
         let newtype = v.kind() == Kind::Tuple && v.fields().len() == 1;
         let vv = c(format!("__{}_{}_Visitor", t.name(), v.name()).as_str());
         if v.kind() == Kind::Named || (v.kind() == Kind::Tuple && !newtype) {
@@ -1342,8 +1427,17 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
             Repr::Internal(_) => match v.kind() {
                 Kind::Unit => quote! { #vname => ::std::result::Result::Ok(#path), },
                 Kind::Tuple => {
-                    let ty = v.fields()[0].ty();
-                    quote! { #vname => ::std::result::Result::Ok(#path(<#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentDeserializer::<__D::Error>::new(__rest))?)), }
+                    let f0 = &v.fields()[0];
+                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let ty = f0.ty();
+                    match borrow_cow_seed(t, f0, &fa0)? {
+                        Some(seed) => {
+                            quote! { #vname => match #de::DeserializeSeed::deserialize(#seed, #p::ContentDeserializer::<__D::Error>::new(__rest))? { ::std::borrow::Cow::Borrowed(__v) => ::std::result::Result::Ok(#path(::std::borrow::Cow::Borrowed(__v))), ::std::borrow::Cow::Owned(__v) => ::std::result::Result::Ok(#path(::std::borrow::Cow::Owned(__v))) }, }
+                        }
+                        None => {
+                            quote! { #vname => ::std::result::Result::Ok(#path(<#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentDeserializer::<__D::Error>::new(__rest))?)), }
+                        }
+                    }
                 }
                 Kind::Named => {
                     quote! { #vname => #de::Deserializer::deserialize_map(#p::ContentDeserializer::<__D::Error>::new(__rest), #vv#mk), }
@@ -1354,8 +1448,18 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
                 if v.kind() == Kind::Unit {
                     quote! { #vname => ::std::result::Result::Ok(#path), }
                 } else if newtype {
-                    let ty = v.fields()[0].ty();
-                    quote! { #vname => match __val { ::std::option::Option::Some(__v) => ::std::result::Result::Ok(#path(<#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentDeserializer::<__D::Error>::new(__v))?)), #missing }, }
+                    let f0 = &v.fields()[0];
+                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let ty = f0.ty();
+                    let read0 = match borrow_cow_seed(t, f0, &fa0)? {
+                        Some(seed) => {
+                            quote! { match #de::DeserializeSeed::deserialize(#seed, #p::ContentDeserializer::<__D::Error>::new(__v))? { ::std::borrow::Cow::Borrowed(__x) => ::std::borrow::Cow::Borrowed(__x), ::std::borrow::Cow::Owned(__x) => ::std::borrow::Cow::Owned(__x) } }
+                        }
+                        None => {
+                            quote! { <#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentDeserializer::<__D::Error>::new(__v))? }
+                        }
+                    };
+                    quote! { #vname => match __val { ::std::option::Option::Some(__v) => ::std::result::Result::Ok(#path(#read0)), #missing }, }
                 } else {
                     quote! { #vname => match __val { ::std::option::Option::Some(__v) => #de::Deserializer::#read(#p::ContentDeserializer::<__D::Error>::new(__v), #vv#mk), #missing }, }
                 }
@@ -1364,8 +1468,17 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
                 if v.kind() == Kind::Unit {
                     quote! { if let #p::Content::Unit = &__c { return ::std::result::Result::Ok(#path); } }
                 } else if newtype {
-                    let ty = v.fields()[0].ty();
-                    quote! { if let ::std::result::Result::Ok(__x) = <#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentRefDeserializer::<__D::Error>::new(&__c)) { return ::std::result::Result::Ok(#path(__x)); } }
+                    let f0 = &v.fields()[0];
+                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let ty = f0.ty();
+                    match borrow_cow_seed(t, f0, &fa0)? {
+                        Some(seed) => {
+                            quote! { if let ::std::result::Result::Ok(__x) = #de::DeserializeSeed::deserialize(#seed, #p::ContentRefDeserializer::<__D::Error>::new(&__c)) { return ::std::result::Result::Ok(#path(match __x { ::std::borrow::Cow::Borrowed(__v) => ::std::borrow::Cow::Borrowed(__v), ::std::borrow::Cow::Owned(__v) => ::std::borrow::Cow::Owned(__v) })); } }
+                        }
+                        None => {
+                            quote! { if let ::std::result::Result::Ok(__x) = <#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentRefDeserializer::<__D::Error>::new(&__c)) { return ::std::result::Result::Ok(#path(__x)); } }
+                        }
+                    }
                 } else {
                     quote! { if let ::std::result::Result::Ok(__x) = #de::Deserializer::#read(#p::ContentRefDeserializer::<__D::Error>::new(&__c), #vv#mk) { return ::std::result::Result::Ok(__x); } }
                 }
@@ -1395,4 +1508,36 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
         items,
     ));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_rule_parsing_and_casing() {
+        assert!(RenameRule::from_value(&AttrValue::Str("lowercase".to_string(), 0)).is_some());
+        assert!(RenameRule::from_value(&AttrValue::Str("camelCase".to_string(), 0)).is_some());
+        assert!(RenameRule::from_value(&AttrValue::Str("kebab-case".to_string(), 0)).is_some());
+        assert!(RenameRule::from_value(&AttrValue::Str("unknown_case".to_string(), 0)).is_none());
+        assert!(RenameRule::from_value(&AttrValue::Int(42, 0)).is_none());
+
+        // "lowercase" must lowercase both struct fields and enum variants.
+        assert_eq!(renamed("UserName", Some(RenameRule::Lower), false), "username");
+        assert_eq!(renamed("user_ID", Some(RenameRule::Lower), false), "user_id");
+        assert_eq!(renamed("FirstVariant", Some(RenameRule::Lower), true), "firstvariant");
+        assert_eq!(renamed("user_name", Some(RenameRule::Camel), false), "userName");
+        assert_eq!(renamed("FirstVariant", Some(RenameRule::Snake), true), "first_variant");
+        assert_eq!(renamed("user_name", Some(RenameRule::Kebab), false), "user-name");
+    }
+
+    #[test]
+    fn lifetime_mention_detection() {
+        assert!(ty_mentions_lifetime("&'a str", "'a"));
+        assert!(ty_mentions_lifetime("Cow<'a, str>", "'a"));
+        assert!(ty_mentions_lifetime("Option<&'a [u8]>", "'a"));
+        assert!(!ty_mentions_lifetime("&'ab str", "'a"));
+        assert!(!ty_mentions_lifetime("String", "'a"));
+        assert!(!ty_mentions_lifetime("i32", "'a"));
+    }
 }

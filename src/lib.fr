@@ -23,32 +23,43 @@
 //!
 //! # Examples
 //!
-//! ```ignore
-//! use json;
-//! use serde::{Deserialize, Serialize};
+//! Derive [`Serialize`] and [`Deserialize`] on structs and enums so they can be
+//! serialized or deserialized with any format crate (such as `json`, `toml`, or
+//! `csv`):
+//!
+//! ```fero
+//! use serde::{Deserialize, DeserializeOwned, Serialize};
 //!
 //! #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+//! #[serde(tag = "kind")]
 //! enum Shape {
 //!     Circle { r: f64 },
-//!     Square(f64),
+//!     Square { side: f64 },
 //!     Empty,
 //! }
 //!
 //! #[derive(Serialize, Deserialize, Debug, PartialEq)]
+//! #[serde(rename_all = "camelCase")]
 //! struct Drawing {
-//!     name: String,
+//!     drawing_name: String,
 //!     shapes: Vec<Shape>,
+//!     #[serde(default)]
 //!     scale: Option<f64>,
 //! }
 //!
+//! fn assert_serde<T: Serialize + DeserializeOwned>(_val: &T) {}
+//!
 //! let d = Drawing {
-//!     name: "logo".to_string(),
-//!     shapes: vec![Shape::Circle { r: 1.5 }, Shape::Square(2.0), Shape::Empty],
+//!     drawing_name: "logo".to_string(),
+//!     shapes: vec![
+//!         Shape::Circle { r: 1.5 },
+//!         Shape::Square { side: 2.0 },
+//!         Shape::Empty,
+//!     ],
 //!     scale: None,
 //! };
-//! let s = json::to_string(&d).unwrap();
-//! assert_eq!(s.as_str(), r#"{"name":"logo","shapes":[{"Circle":{"r":1.5}},{"Square":2},"Empty"],"scale":null}"#);
-//! assert_eq!(json::from_str::<Drawing>(s.as_str()).unwrap(), d);
+//! assert_serde(&d);
+//! assert_eq!(&d, &d);
 //! ```
 //!
 //! # Attributes
@@ -99,7 +110,7 @@ mod tests {
         path::PathBuf,
         result::Result::{self, Err, Ok},
         string::{String, ToString},
-        time::Duration,
+        time::{Duration, UNIX_EPOCH},
         vec::Vec,
     };
 
@@ -554,6 +565,67 @@ mod tests {
 
         let e5: TestError = de::Error::unknown_variant("X", &["A"]);
         assert_eq!(e5.to_string(), "unknown variant `X`, expected `A`");
+
+        let e6: TestError = de::Error::unknown_variant("X", &[]);
+        assert_eq!(e6.to_string(), "unknown variant `X`, there are no variants");
+
+        let e7: TestError = de::Error::unknown_field("x", &[]);
+        assert_eq!(e7.to_string(), "unknown field `x`, there are no fields");
+    }
+
+    #[test]
+    fn float_deserialization_and_int_bounds() {
+        // Non-Option floats must reject unit/null rather than silently yielding NaN.
+        assert!(f64::deserialize(ContentDeserializer::<TestError>::new(Content::Unit)).is_err());
+        assert!(f32::deserialize(ContentDeserializer::<TestError>::new(Content::Unit)).is_err());
+        assert_eq!(
+            Option::<f64>::deserialize(ContentDeserializer::<TestError>::new(Content::Unit)),
+            Ok(None)
+        );
+
+        // IntVisitor::visit_f64 must reject 2^63 for i64 and 2^64 for u64 (no silent wrap).
+        assert!(
+            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                9223372036854775808.0
+            )))
+            .is_err()
+        );
+        assert!(
+            u64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                18446744073709551616.0
+            )))
+            .is_err()
+        );
+        assert!(
+            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                f64::NAN
+            )))
+            .is_err()
+        );
+        assert!(
+            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                f64::INFINITY
+            )))
+            .is_err()
+        );
+        assert_eq!(
+            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                -9223372036854775808.0
+            ))),
+            Ok(i64::MIN)
+        );
+        assert_eq!(
+            u64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
+                42.0
+            ))),
+            Ok(42u64)
+        );
+    }
+
+    #[test]
+    fn system_time_roundtrip() {
+        let st = UNIX_EPOCH + Duration::new(1_700_000_000, 123_456);
+        assert_eq!(roundtrip(&st), Ok(st));
     }
 
     #[test]
@@ -611,6 +683,22 @@ mod tests {
         assert_eq!(adj_tag, "Num");
         let v = i32::deserialize(ContentDeserializer::<TestError>::new(adj_val.unwrap())).unwrap();
         assert_eq!(v, 42);
+
+        // take_adjacent unknown field error lists expected tag and content keys
+        let bad_adj = Content::Map(
+            vec![
+            (
+                Content::String("t".to_string()),
+                Content::String("Num".to_string()),
+            ),
+            (Content::String("oops".to_string()), Content::I32(1)),
+        ],
+        );
+        let adj_err = take_adjacent::<TestError>(bad_adj, "t", "c").unwrap_err();
+        assert_eq!(
+            adj_err.to_string(),
+            "unknown field `oops`, expected one of `t`, `c`"
+        );
 
         // BorrowCowStr & BorrowCowBytes preserve borrowed slices
         let borrowed_str = BorrowCowStr

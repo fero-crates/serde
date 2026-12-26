@@ -39,8 +39,14 @@ jobs:
       - name: Check
         run: fero check --all-targets -D warnings
 
+      - name: Wasm check
+        run: fero check --target js-wasm32 -D warnings
+
       - name: Test
         run: fero test --check -D warnings
+
+      - name: Bench check
+        run: fero bench --no-run --check -D warnings
 
       - name: Docs
         run: fero doc --no-deps -D warnings
