@@ -420,6 +420,7 @@ impl<'de, E: Error> Deserializer<'de> for ContentDeserializer<'de, E> {
     fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, E> {
         match &self.content {
             Content::Map(v) if v.is_empty() => visitor.visit_unit(),
+            Content::Seq(v) if v.is_empty() => visitor.visit_unit(),
             _ => self.deserialize_any(visitor),
         }
     }
@@ -1110,6 +1111,17 @@ pub fn take_tag<'de, E: Error>(
 ) -> Result<(String, Content<'de>), E> {
     let entries = match content {
         Content::Map(v) => v,
+        // (A format that writes structs as sequences: the tag is first.)
+        Content::Seq(v) => {
+            let mut items = v.into_iter();
+            let Some(first) = items.next() else {
+                return Err(E::missing_field(tag));
+            };
+            return match first.into_tag_string() {
+                Ok(name) => Ok((name, Content::Seq(items.collect()))),
+                Err(v) => Err(E::invalid_type(v.unexpected(), &"a variant's name")),
+            };
+        }
         c => return Err(E::invalid_type(c.unexpected(), &"a map with the tag")),
     };
     let mut name: Option<String> = None;
@@ -1142,6 +1154,14 @@ pub fn take_adjacent<'de, E: Error>(
 ) -> Result<(String, Option<Content<'de>>), E> {
     let entries = match content {
         Content::Map(v) => v,
+        // (A format that writes structs as sequences: the tag, the content.)
+        Content::Seq(v) if v.len() == 1 || v.len() == 2 => {
+            let mut items = v.into_iter();
+            return match items.next().unwrap().into_tag_string() {
+                Ok(name) => Ok((name, items.next())),
+                Err(v) => Err(E::invalid_type(v.unexpected(), &"a variant's name")),
+            };
+        }
         c => {
             return Err(E::invalid_type(
                 c.unexpected(),

@@ -808,3 +808,22 @@ fn a_tagged_variant_with_a_unit_inside() {
     assert_eq!(roundtrip(&WithUnit::Info(UnitStruct)), Ok(WithUnit::Info(UnitStruct)));
     assert_eq!(roundtrip(&WithUnit::Nothing(())), Ok(WithUnit::Nothing(())));
 }
+
+// Formats that write structs as sequences: the tag comes first.
+#[test]
+fn tagged_enums_from_a_sequence() {
+    let text = Content::Str;
+    assert_eq!(
+        read::<InternalEnum>(Content::Seq(vec![text("Message"), text("hi")])),
+        Ok(InternalEnum::Message { body: "hi".to_string() })
+    );
+    assert_eq!(read::<InternalEnum>(Content::Seq(vec![text("Ping")])), Ok(InternalEnum::Ping));
+    assert_eq!(read::<WithUnit>(Content::Seq(vec![text("Info")])), Ok(WithUnit::Info(UnitStruct)));
+    assert!(read::<InternalEnum>(Content::Seq(vec![])).is_err());
+    assert_eq!(
+        read::<Adjacent>(Content::Seq(vec![text("Pair"), ints(&[1, 2])])),
+        Ok(Adjacent::Pair(1, 2))
+    );
+    assert_eq!(read::<AdjacentEnum>(Content::Seq(vec![text("Empty")])), Ok(AdjacentEnum::Empty));
+    assert!(read::<Adjacent>(Content::Seq(vec![text("Num"), ints(&[]), ints(&[])])).is_err());
+}
