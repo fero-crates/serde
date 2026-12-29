@@ -4,9 +4,10 @@
 //! They generate serialization and deserialization implementations for
 //! structs (with named fields, tuple, newtype and unit structs) and enums,
 //! supporting the `#[serde(...)]` attributes `rename`, `rename_all`,
-//! `skip`, `skip_serializing`, `skip_deserializing`, `default` (or
-//! `default = "path"`), `skip_serializing_if`, `deny_unknown_fields` and
-//! `borrow`, as well as four enum representations: externally tagged
+//! `rename_all_fields`, `skip`, `skip_serializing`, `skip_deserializing`,
+//! `default` (or `default = "path"`), `skip_serializing_if`,
+//! `deny_unknown_fields` and `borrow`, as well as four enum
+//! representations: externally tagged
 //! (`"Variant"` or `{"Variant": content}`, the default), internally tagged
 //! (`tag = "t"`: `{"t": "Variant", fields...}`), adjacently tagged
 //! (`tag = "t", content = "c"`: `{"t": "Variant", "c": content}`) and
@@ -25,8 +26,8 @@ use std::{
     clone::Clone,
     iter::Iterator,
     macros::{
-        AttrArgs, AttrValue, Binding, Code, Error, Field, FromAttrValue, FromAttrs, Kind, TypeInfo,
-        Variant, quote,
+        AttrArgs, AttrValue, Binding, Code, Error, Field, FromAttrValue, FromAttrs, Kind, Spanned,
+        TypeInfo, Variant, quote,
     },
     marker::Copy,
     ops::FnMut,
@@ -86,6 +87,7 @@ impl FromAttrValue for RenameRule {
 struct Attrs {
     rename: Option<String>,
     rename_all: Option<RenameRule>,
+    rename_all_fields: Option<RenameRule>,
     skip: bool,
     skip_serializing: bool,
     skip_deserializing: bool,
@@ -154,6 +156,7 @@ impl FromAttrs for Attrs {
         Ok(Attrs {
             rename: a.get::<Option<String>>("rename")?,
             rename_all: a.get::<Option<RenameRule>>("rename_all")?,
+            rename_all_fields: a.get::<Option<RenameRule>>("rename_all_fields")?,
             skip: a.get::<bool>("skip")?,
             skip_serializing: a.get::<bool>("skip_serializing")?,
             skip_deserializing: a.get::<bool>("skip_deserializing")?,
@@ -177,8 +180,126 @@ impl Attrs {
         self.skip || self.skip_deserializing
     }
 
-    fn rule(&self) -> Option<RenameRule> {
-        self.rename_all
+    // Which of the settings are given, with where each may stand.
+    fn given(&self) -> [(bool, &'static str, u8); 13] {
+        [
+            (
+                self.rename.is_some(),
+                "rename",
+                ON_ITEM | ON_VARIANT | ON_FIELD,
+            ),
+            (
+                self.rename_all.is_some(),
+                "rename_all",
+                ON_ITEM | ON_VARIANT,
+            ),
+            (
+                self.rename_all_fields.is_some(),
+                "rename_all_fields",
+                ON_ITEM,
+            ),
+            (self.skip, "skip", ON_VARIANT | ON_FIELD),
+            (
+                self.skip_serializing,
+                "skip_serializing",
+                ON_VARIANT | ON_FIELD,
+            ),
+            (
+                self.skip_deserializing,
+                "skip_deserializing",
+                ON_VARIANT | ON_FIELD,
+            ),
+            (self.default.is_some(), "default", ON_ITEM | ON_FIELD),
+            (
+                self.skip_serializing_if.is_some(),
+                "skip_serializing_if",
+                ON_FIELD,
+            ),
+            (self.deny_unknown_fields, "deny_unknown_fields", ON_ITEM),
+            (self.tag.is_some(), "tag", ON_ITEM),
+            (self.content.is_some(), "content", ON_ITEM),
+            (self.untagged, "untagged", ON_ITEM),
+            (self.borrow.is_some(), "borrow", ON_FIELD),
+        ]
+    }
+
+    // An attribute that would have no effect at this place is an error.
+    fn check<N: Spanned>(self, node: &N, place: u8) -> Result<Attrs, Error> {
+        let what = match place {
+            ON_ITEM => "a struct or enum",
+            ON_VARIANT => "a variant",
+            _ => "a field",
+        };
+        for (set, name, places) in self.given() {
+            if set && places & place == 0 {
+                return Err(Error::at(
+                    node,
+                    format!("#[serde({})] cannot be used on {}", name, what).as_str(),
+                ));
+            }
+        }
+        Ok(self)
+    }
+}
+
+const ON_ITEM: u8 = 1;
+const ON_VARIANT: u8 = 2;
+const ON_FIELD: u8 = 4;
+
+fn item_attrs(t: &TypeInfo) -> Result<Attrs, Error> {
+    let a: Attrs = t.parse_attrs("serde")?;
+    let a = a.check(t, ON_ITEM)?;
+    if t.is_enum() && a.default.is_some() {
+        return Err(Error::at(t, "#[serde(default)] cannot be used on an enum"));
+    }
+    if !t.is_enum() {
+        let only = [
+            (a.rename_all_fields.is_some(), "rename_all_fields"),
+            (a.tag.is_some(), "tag"),
+            (a.content.is_some(), "content"),
+            (a.untagged, "untagged"),
+        ];
+        for (set, name) in only {
+            if set {
+                return Err(Error::at(
+                    t,
+                    format!("#[serde({})] is for enums", name).as_str(),
+                ));
+            }
+        }
+    }
+    Ok(a)
+}
+
+fn variant_attrs(v: &Variant) -> Result<Attrs, Error> {
+    let a: Attrs = v.parse_attrs("serde")?;
+    a.check(v, ON_VARIANT)
+}
+
+fn field_attrs(f: &Field) -> Result<Attrs, Error> {
+    let a: Attrs = f.parse_attrs("serde")?;
+    a.check(f, ON_FIELD)
+}
+
+// The casing rule of a variant's fields (as in serde: an enum's rename_all is
+// for the variants, the variant's own or rename_all_fields for the fields).
+fn field_rule(t: &TypeInfo, ia: &Attrs, v: &Variant) -> Result<Option<RenameRule>, Error> {
+    if !t.is_enum() {
+        return Ok(ia.rename_all);
+    }
+    let va = variant_attrs(v)?;
+    Ok(if va.rename_all.is_some() {
+        va.rename_all
+    } else {
+        ia.rename_all_fields
+    })
+}
+
+// What the type is called in the data.
+fn type_name(t: &TypeInfo, ia: &Attrs) -> String {
+    match &ia.rename {
+        Some(r) => r.clone(),
+        None => t.name().to_string(),
     }
 }
 
@@ -196,31 +317,84 @@ fn default_of(a: &Attrs) -> Code {
     }
 }
 
+// The value of a field that is not read or not there, if it has one: the
+// field's default, then the type's (__default, see container_default).
+fn missing_value(f: &Field, fa: &Attrs, ia: &Attrs) -> Option<Code> {
+    if fa.default.is_some() {
+        return Some(default_of(fa));
+    }
+    if ia.default.is_some() {
+        let fi = f.ident();
+        return Some(quote! { __default.#fi });
+    }
+    if fa.skip_de() {
+        return Some(default_of(fa));
+    }
+    None
+}
+
+// let __default: the type's default, when missing_value uses it.
+fn container_default(v: &Variant, ia: &Attrs, value: &Code) -> Result<Code, Error> {
+    if ia.default.is_some() {
+        for f in v.fields().iter() {
+            if field_attrs(f)?.default.is_none() {
+                let d = default_of(ia);
+                return Ok(quote! { let __default: #value = #d; });
+            }
+        }
+    }
+    Ok(Code::new())
+}
+
+// A field's name as rename_all says. As in serde a field counts as snake_case
+// already: its letters stay, user_ID is userID in camelCase.
+fn renamed_field(name: &str, rule: RenameRule) -> String {
+    match rule {
+        RenameRule::Lower | RenameRule::Snake => name.to_string(),
+        RenameRule::Upper | RenameRule::ScreamingSnake => name.to_uppercase(),
+        RenameRule::Kebab => name.replace("_", "-"),
+        RenameRule::ScreamingKebab => name.to_uppercase().replace("_", "-"),
+        RenameRule::Pascal | RenameRule::Camel => {
+            let mut s = String::new();
+            let mut upper = true;
+            for ch in name.chars() {
+                if ch == '_' {
+                    upper = true;
+                } else if !upper {
+                    s.push(ch);
+                } else if s.is_empty() && matches!(rule, RenameRule::Camel) {
+                    s.push_str(ch.to_lowercase().to_string().as_str());
+                    upper = false;
+                } else {
+                    s.push_str(ch.to_uppercase().to_string().as_str());
+                    upper = false;
+                }
+            }
+            s
+        }
+    }
+}
+
 // A name as rename_all says (serde's casing rules: fields are written in
 // snake_case, variants in PascalCase).
 fn renamed(name: &str, rule: Option<RenameRule>, variant: bool) -> String {
     let Some(rule) = rule else {
         return name.to_string();
     };
+    if !variant {
+        return renamed_field(name, rule);
+    }
     let mut words: Vec<String> = Vec::new();
-    if variant {
-        let mut cur = String::new();
-        for ch in name.chars() {
-            if ch.is_uppercase() && !cur.is_empty() {
-                words.push(cur);
-                cur = String::new();
-            }
-            cur.push(ch);
-        }
-        if !cur.is_empty() {
+    let mut cur = String::new();
+    for ch in name.chars() {
+        if ch.is_uppercase() && !cur.is_empty() {
             words.push(cur);
+            cur = String::new();
         }
-    } else {
-        for w in name.split('_') {
-            if !w.is_empty() {
-                words.push(w.to_string());
-            }
-        }
+        cur.push(ch);
+    }
+    if !cur.is_empty() {
+        words.push(cur);
     }
     let lower: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
     let cap = |w: &String| -> String {
@@ -598,12 +772,18 @@ fn field_ref(is_enum: bool, b: &Binding) -> Code {
 /// Derives [`Serialize`](crate::Serialize) for a struct or enum.
 #[derive_macro(Serialize, attrs = [serde])]
 pub fn serialize(t: &TypeInfo) -> Result<Code, Error> {
-    let ia: Attrs = t.parse_attrs("serde")?;
+    let ia = item_attrs(t)?;
     let r = repr(t, &ia)?;
     let mut helpers = Code::new();
     let body = match &r {
-        Repr::External => each_variant_ref(t, |v| ser_fields(t, v, &ia))?,
-        _ => each_variant_ref(t, |v| ser_tagged(t, v, &ia, &r, &mut helpers))?,
+        Repr::External => each_variant_ref(t, |v| match ser_refused(t, v)? {
+            Some(no) => Ok(no),
+            None => ser_fields(t, v, &ia),
+        })?,
+        _ => each_variant_ref(t, |v| match ser_refused(t, v)? {
+            Some(no) => Ok(no),
+            None => ser_tagged(t, v, &ia, &r, &mut helpers),
+        })?,
     };
     let ser = c(SER);
     let items = quote! { fn serialize<__S: #ser::Serializer>(&self, __serializer: __S) -> ::std::result::Result<__S::Ok, __S::Error> { #body } };
@@ -611,12 +791,77 @@ pub fn serialize(t: &TypeInfo) -> Result<Code, Error> {
     Ok(helpers)
 }
 
+// The body for a variant that is not to be written (skip, skip_serializing).
+fn ser_refused(t: &TypeInfo, v: &Variant) -> Result<Option<Code>, Error> {
+    if !t.is_enum() || !variant_attrs(v)?.skip_ser() {
+        return Ok(None);
+    }
+    let ser = c(SER);
+    let msg = format!(
+        "the enum variant {}::{} cannot be serialized",
+        t.name(),
+        v.name()
+    );
+    Ok(Some(
+        quote! { ::std::result::Result::Err(<__S::Error as #ser::Error>::custom(#msg)) },
+    ))
+}
+
+// How a variant is written or read: a tuple variant whose only field is
+// skipped has no content, like a unit variant.
+fn style(v: &Variant, ser: bool) -> Result<Kind, Error> {
+    if v.kind() == Kind::Tuple && v.fields().len() == 1 {
+        let fa = field_attrs(&v.fields()[0])?;
+        if ser && fa.skip_ser() || !ser && fa.skip_de() {
+            return Ok(Kind::Unit);
+        }
+    }
+    Ok(v.kind())
+}
+
+// The unnamed fields that are written, as struct_fields: skip flags, count
+// and one call of `method` for each. `vals`: the reference to each field.
+fn tuple_fields(
+    fields: &[Field],
+    vals: &[Code],
+    method: &Code,
+) -> Result<(Code, Code, Vec<Code>), Error> {
+    let mut pre = Code::new();
+    let mut out: Vec<Code> = Vec::new();
+    let mut len_expr = Code::new();
+    let mut fixed = 0usize;
+    let mut sk_idx = 0usize;
+    for (f, x) in fields.iter().zip(vals.iter()) {
+        let fa = field_attrs(f)?;
+        if fa.skip_ser() {
+            continue;
+        }
+        let write = quote! { #method(&mut __st, #x)?; };
+        match &fa.skip_serializing_if {
+            Some(p) => {
+                let skip = c(p.as_str());
+                let flag = c(format!("__skip_{}", sk_idx).as_str());
+                sk_idx += 1;
+                pre.push(&quote! { let #flag: bool = #skip(#x); });
+                len_expr.push(&quote! { (if #flag { 0usize } else { 1usize }) + });
+                out.push(quote! { if !#flag { #write } });
+            }
+            None => {
+                fixed += 1;
+                out.push(write);
+            }
+        }
+    }
+    len_expr.push(&num(fixed));
+    Ok((pre, len_expr, out))
+}
+
 // Emits pre-evaluated skip flags, exact field count expression, and field
 // serialization statements for a struct or struct variant.
 fn struct_fields(
     is_enum: bool,
     bs: &[Binding],
-    ia: &Attrs,
+    rule: Option<RenameRule>,
     tr: &Code,
     extra: usize,
 ) -> Result<(Code, Code, Vec<Code>), Error> {
@@ -627,17 +872,12 @@ fn struct_fields(
     let mut dyn_terms: Vec<Code> = Vec::new();
     let mut sk_idx = 0usize;
     for b in bs.iter() {
-        let fa: Attrs = b.field().parse_attrs("serde")?;
+        let fa = field_attrs(b.field())?;
         if fa.skip_ser() {
             continue;
         }
         let br = field_ref(is_enum, b);
-        let key = data_name(
-            b.field().ident().to_string().as_str(),
-            &fa,
-            ia.rule(),
-            false,
-        );
+        let key = data_name(b.field().ident().to_string().as_str(), &fa, rule, false);
         let field = quote! { #ser::#tr::serialize_field(&mut __st, #key, #br)?; };
         match &fa.skip_serializing_if {
             Some(p) => {
@@ -671,14 +911,15 @@ fn ser_tagged(
     helpers: &mut Code,
 ) -> Result<Code, Error> {
     let ser = c(SER);
-    let tname = t.name().to_string();
-    let va: Attrs = v.parse_attrs("serde")?;
-    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
+    let tname = type_name(t, ia);
+    let va = variant_attrs(v)?;
+    let vname = data_name(v.name().to_string().as_str(), &va, ia.rename_all, true);
     let bs = v.bindings();
     let st = c("SerializeStruct");
-    let tu = c("SerializeTuple");
+    let rule = field_rule(t, ia, v)?;
+    let kind = style(v, true)?;
     match r {
-        Repr::Internal(tag) => Ok(match v.kind() {
+        Repr::Internal(tag) => Ok(match kind {
             Kind::Unit => {
                 quote! { let mut __st = __serializer.serialize_struct(#tname, 1)?; #ser::SerializeStruct::serialize_field(&mut __st, #tag, #vname)?; #ser::SerializeStruct::end(__st) }
             }
@@ -693,12 +934,12 @@ fn ser_tagged(
                 quote! { #ser::Serialize::serialize(#xr, ::serde::private::TaggedSerializer { tag: #tag, variant: #vname, delegate: __serializer }) }
             }
             Kind::Named => {
-                let (pre, len_expr, fields) = struct_fields(true, bs.as_slice(), ia, &st, 1)?;
+                let (pre, len_expr, fields) = struct_fields(true, bs.as_slice(), rule, &st, 1)?;
                 quote! { #pre let mut __st = __serializer.serialize_struct(#tname, #len_expr)?; #ser::SerializeStruct::serialize_field(&mut __st, #tag, #vname)?; #fields #ser::SerializeStruct::end(__st) }
             }
         }),
         Repr::Adjacent(tag, content) => {
-            if v.kind() == Kind::Unit {
+            if kind == Kind::Unit {
                 return Ok(
                     quote! { let mut __st = __serializer.serialize_struct(#tname, 1)?; #ser::SerializeStruct::serialize_field(&mut __st, #tag, #vname)?; #ser::SerializeStruct::end(__st) },
                 );
@@ -711,12 +952,9 @@ fn ser_tagged(
                 let mut inits: Vec<Code> = Vec::new();
                 let mut i = 0;
                 for b in bs.iter() {
-                    if v.kind() == Kind::Named {
-                        let fa: Attrs = b.field().parse_attrs("serde")?;
-                        if fa.skip_ser() {
-                            i += 1;
-                            continue;
-                        }
+                    if field_attrs(b.field())?.skip_ser() {
+                        i += 1;
+                        continue;
                     }
                     let f = c(format!("f{}", i).as_str());
                     let br = field_ref(true, b);
@@ -729,23 +967,20 @@ fn ser_tagged(
                 quote! { let mut __st = __serializer.serialize_struct(#tname, 2)?; #ser::SerializeStruct::serialize_field(&mut __st, #tag, #vname)?; #ser::SerializeStruct::serialize_field(&mut __st, #content, #value)?; #ser::SerializeStruct::end(__st) },
             )
         }
-        _ => Ok(match v.kind() {
+        _ => Ok(match kind {
             Kind::Unit => quote! { __serializer.serialize_unit() },
             Kind::Tuple => {
                 if bs.len() == 1 {
                     let xr = field_ref(true, &bs[0]);
                     return Ok(quote! { #ser::Serialize::serialize(#xr, __serializer) });
                 }
-                let n = num(bs.len());
-                let mut elems: Vec<Code> = Vec::new();
-                for b in bs.iter() {
-                    let br = field_ref(true, b);
-                    elems.push(quote! { #ser::#tu::serialize_element(&mut __st, #br)?; });
-                }
-                quote! { let mut __st = __serializer.serialize_tuple(#n)?; #elems #ser::#tu::end(__st) }
+                let vals: Vec<Code> = bs.iter().map(|b| field_ref(true, b)).collect();
+                let method = quote! { #ser::SerializeTuple::serialize_element };
+                let (pre, n, elems) = tuple_fields(v.fields(), vals.as_slice(), &method)?;
+                quote! { #pre let mut __st = __serializer.serialize_tuple(#n)?; #elems #ser::SerializeTuple::end(__st) }
             }
             Kind::Named => {
-                let (pre, len_expr, fields) = struct_fields(true, bs.as_slice(), ia, &st, 0)?;
+                let (pre, len_expr, fields) = struct_fields(true, bs.as_slice(), rule, &st, 0)?;
                 quote! { #pre let mut __st = __serializer.serialize_struct(#vname, #len_expr)?; #fields #ser::SerializeStruct::end(__st) }
             }
         }),
@@ -764,10 +999,12 @@ fn adjacent_content(t: &TypeInfo, v: &Variant, ia: &Attrs, vname: &str) -> Resul
     let targs = type_args(t, Some(slt));
     let wc = where_clause(t);
     let me = t.self_type();
+    let rule = field_rule(t, ia, v)?;
 
     let mut decls: Vec<Code> = Vec::new();
     let mut pre = Code::new();
     let mut body: Vec<Code> = Vec::new();
+    let mut vals: Vec<Code> = Vec::new();
     let mut fixed = 0usize;
     let mut dyn_terms: Vec<Code> = Vec::new();
     let mut sk_idx = 0usize;
@@ -776,18 +1013,16 @@ fn adjacent_content(t: &TypeInfo, v: &Variant, ia: &Attrs, vname: &str) -> Resul
         let fname = c(format!("f{}", i).as_str());
         i += 1;
         let ty = f.ty();
-        if v.kind() == Kind::Tuple {
-            decls.push(quote! { #fname: &#slt_code #ty, });
-            body.push(quote! { #ser::SerializeTuple::serialize_element(&mut __st, self.#fname)?; });
-            fixed += 1;
-            continue;
-        }
-        let fa: Attrs = f.parse_attrs("serde")?;
+        let fa = field_attrs(f)?;
+        vals.push(quote! { self.#fname });
         if fa.skip_ser() {
             continue;
         }
         decls.push(quote! { #fname: &#slt_code #ty, });
-        let key = data_name(f.ident().to_string().as_str(), &fa, ia.rule(), false);
+        if v.kind() == Kind::Tuple {
+            continue;
+        }
+        let key = data_name(f.ident().to_string().as_str(), &fa, rule, false);
         let field =
             quote! { #ser::SerializeStruct::serialize_field(&mut __st, #key, self.#fname)?; };
         match &fa.skip_serializing_if {
@@ -810,7 +1045,9 @@ fn adjacent_content(t: &TypeInfo, v: &Variant, ia: &Attrs, vname: &str) -> Resul
         len_expr = quote! { #len_expr + (#term) };
     }
     let write = if v.kind() == Kind::Tuple {
-        quote! { let mut __st = __serializer.serialize_tuple(#len_expr)?; #body #ser::SerializeTuple::end(__st) }
+        let method = quote! { #ser::SerializeTuple::serialize_element };
+        let (pre, n, elems) = tuple_fields(v.fields(), vals.as_slice(), &method)?;
+        quote! { #pre let mut __st = __serializer.serialize_tuple(#n)?; #elems #ser::SerializeTuple::end(__st) }
     } else {
         quote! { #pre let mut __st = __serializer.serialize_struct(#vname, #len_expr)?; #body #ser::SerializeStruct::end(__st) }
     };
@@ -821,16 +1058,42 @@ fn adjacent_content(t: &TypeInfo, v: &Variant, ia: &Attrs, vname: &str) -> Resul
     Ok(out)
 }
 
+// A struct with one unnamed field is written and read as that field, so there
+// is nothing left to write if it is skipped.
+fn newtype_struct_check(t: &TypeInfo, v: &Variant) -> Result<(), Error> {
+    if !t.is_enum() && v.kind() == Kind::Tuple && v.fields().len() == 1 {
+        let fa = field_attrs(&v.fields()[0])?;
+        if fa.skip_ser() || fa.skip_de() || fa.skip_serializing_if.is_some() {
+            return Err(Error::at(
+                &v.fields()[0],
+                "the only field of a tuple struct cannot be skipped, as the struct is written as this field",
+            ));
+        }
+    }
+    Ok(())
+}
+
 // The serialization of a struct's or externally-tagged variant's fields.
 fn ser_fields(t: &TypeInfo, v: &Variant, ia: &Attrs) -> Result<Code, Error> {
     let ser = c(SER);
-    let tname = t.name().to_string();
+    let tname = type_name(t, ia);
     let variant = t.is_enum();
     let vi = num(v.index());
-    let va: Attrs = v.parse_attrs("serde")?;
-    let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
+    let vname = if variant {
+        let va = variant_attrs(v)?;
+        data_name(v.name().to_string().as_str(), &va, ia.rename_all, true)
+    } else {
+        String::new()
+    };
+    let rule = field_rule(t, ia, v)?;
     let bs = v.bindings();
-    Ok(match v.kind() {
+    let kind = if variant {
+        style(v, true)?
+    } else {
+        newtype_struct_check(t, v)?;
+        v.kind()
+    };
+    Ok(match kind {
         Kind::Unit => {
             if variant {
                 quote! { __serializer.serialize_unit_variant(#tname, #vi, #vname) }
@@ -847,24 +1110,20 @@ fn ser_fields(t: &TypeInfo, v: &Variant, ia: &Attrs) -> Result<Code, Error> {
                     quote! { __serializer.serialize_newtype_struct(#tname, #xr) }
                 });
             }
-            let n = num(bs.len());
-            let (open, tr) = if variant {
-                (
-                    quote! { __serializer.serialize_tuple_variant(#tname, #vi, #vname, #n) },
-                    c("SerializeTupleVariant"),
-                )
+            let tr = c(if variant {
+                "SerializeTupleVariant"
             } else {
-                (
-                    quote! { __serializer.serialize_tuple_struct(#tname, #n) },
-                    c("SerializeTupleStruct"),
-                )
+                "SerializeTupleStruct"
+            });
+            let vals: Vec<Code> = bs.iter().map(|b| field_ref(variant, b)).collect();
+            let method = quote! { #ser::#tr::serialize_field };
+            let (pre, n, fields) = tuple_fields(v.fields(), vals.as_slice(), &method)?;
+            let open = if variant {
+                quote! { __serializer.serialize_tuple_variant(#tname, #vi, #vname, #n) }
+            } else {
+                quote! { __serializer.serialize_tuple_struct(#tname, #n) }
             };
-            let mut fields: Vec<Code> = Vec::new();
-            for b in bs.iter() {
-                let br = field_ref(variant, b);
-                fields.push(quote! { #ser::#tr::serialize_field(&mut __st, #br)?; });
-            }
-            quote! { let mut __st = #open?; #fields #ser::#tr::end(__st) }
+            quote! { #pre let mut __st = #open?; #fields #ser::#tr::end(__st) }
         }
         Kind::Named => {
             let tr = if variant {
@@ -872,7 +1131,7 @@ fn ser_fields(t: &TypeInfo, v: &Variant, ia: &Attrs) -> Result<Code, Error> {
             } else {
                 c("SerializeStruct")
             };
-            let (pre, len_expr, fields) = struct_fields(variant, bs.as_slice(), ia, &tr, 0)?;
+            let (pre, len_expr, fields) = struct_fields(variant, bs.as_slice(), rule, &tr, 0)?;
             let open = if variant {
                 quote! { __serializer.serialize_struct_variant(#tname, #vi, #vname, #len_expr) }
             } else {
@@ -891,7 +1150,7 @@ pub fn deserialize(t: &TypeInfo) -> Result<Code, Error> {
     let de = c(DE);
     let de_lt = de_lifetime(t);
     let de_lt_code = c(de_lt);
-    let ia: Attrs = t.parse_attrs("serde")?;
+    let ia = item_attrs(t)?;
     let r = repr(t, &ia)?;
     match &r {
         Repr::External => {}
@@ -900,10 +1159,11 @@ pub fn deserialize(t: &TypeInfo) -> Result<Code, Error> {
     let mut out = Code::new();
     let vis = c(format!("__{}_Visitor", t.name()).as_str());
     out.push(&visitor_struct(t, &vis));
-    let tname = t.name().to_string();
+    let tname = type_name(t, &ia);
     let mk = marker();
     let call = if !t.is_enum() {
         let v = &t.variants()[0];
+        newtype_struct_check(t, v)?;
         out.push(&struct_visitor(t, de_lt, v, &ia, &vis, "")?);
         match v.kind() {
             Kind::Unit => quote! { __deserializer.deserialize_unit_struct(#tname, #vis#mk) },
@@ -911,18 +1171,18 @@ pub fn deserialize(t: &TypeInfo) -> Result<Code, Error> {
                 if v.fields().len() == 1 {
                     quote! { __deserializer.deserialize_newtype_struct(#tname, #vis#mk) }
                 } else {
-                    let n = num(v.fields().len());
+                    let n = num(read_count(v)?);
                     quote! { __deserializer.deserialize_tuple_struct(#tname, #n, #vis#mk) }
                 }
             }
             Kind::Named => {
-                let list = name_list(&field_names(v, &ia)?);
+                let list = name_list(&plain(field_names(v, field_rule(t, &ia, v)?)?));
                 quote! { __deserializer.deserialize_struct(#tname, #list, #vis#mk) }
             }
         }
     } else {
         out.push(&enum_visitor(t, de_lt, &ia, &vis)?);
-        let list = name_list(&variant_names(t, &ia)?);
+        let list = name_list(&plain(variant_names(t, &ia)?));
         quote! { __deserializer.deserialize_enum(#tname, #list, #vis#mk) }
     };
     let items = quote! { fn deserialize<__D: #de::Deserializer<#de_lt_code>>(__deserializer: __D) -> ::std::result::Result<Self, __D::Error> { #call } };
@@ -962,34 +1222,45 @@ fn visitor_impl(t: &TypeInfo, de_lt: &str, vis: &Code, items: Code) -> Code {
     )
 }
 
-fn field_names(v: &Variant, ia: &Attrs) -> Result<Vec<String>, Error> {
-    let mut out: Vec<String> = Vec::new();
+// The names of the fields that are read, numbered in this order.
+fn field_names(v: &Variant, rule: Option<RenameRule>) -> Result<Vec<(usize, String)>, Error> {
+    let mut out: Vec<(usize, String)> = Vec::new();
     for f in v.fields().iter() {
-        let fa: Attrs = f.parse_attrs("serde")?;
+        let fa = field_attrs(f)?;
         if !fa.skip_de() {
-            out.push(data_name(
-                f.ident().to_string().as_str(),
-                &fa,
-                ia.rule(),
-                false,
-            ));
+            let name = data_name(f.ident().to_string().as_str(), &fa, rule, false);
+            out.push((out.len(), name));
         }
     }
     Ok(out)
 }
 
-fn variant_names(t: &TypeInfo, ia: &Attrs) -> Result<Vec<String>, Error> {
-    let mut out: Vec<String> = Vec::new();
+// The names of the variants that are read, with the index each is written by.
+fn variant_names(t: &TypeInfo, ia: &Attrs) -> Result<Vec<(usize, String)>, Error> {
+    let mut out: Vec<(usize, String)> = Vec::new();
     for v in t.variants().iter() {
-        let va: Attrs = v.parse_attrs("serde")?;
-        out.push(data_name(
-            v.name().to_string().as_str(),
-            &va,
-            ia.rule(),
-            true,
-        ));
+        let va = variant_attrs(v)?;
+        if !va.skip_de() {
+            let name = data_name(v.name().to_string().as_str(), &va, ia.rename_all, true);
+            out.push((v.index(), name));
+        }
     }
     Ok(out)
+}
+
+fn plain(names: Vec<(usize, String)>) -> Vec<String> {
+    names.into_iter().map(|(_, n)| n).collect()
+}
+
+// How many fields are read (not skipped).
+fn read_count(v: &Variant) -> Result<usize, Error> {
+    let mut n = 0;
+    for f in v.fields().iter() {
+        if !field_attrs(f)?.skip_de() {
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 // The local each field is read into.
@@ -1117,24 +1388,30 @@ fn struct_visitor(
     };
     let mut methods = quote! { fn expecting(&self, __f: &mut ::std::fmt::Formatter) -> ::std::fmt::Result { __f.write_str(#what) } };
     // From a sequence: the fields in order (skipped ones from their defaults).
-    let mut seq: Vec<Code> = Vec::new();
+    let mut seq: Vec<Code> = vec![container_default(v, ia, &value)?];
     let mut k = 0;
     let mut i = 0;
     for f in v.fields().iter() {
-        let fa: Attrs = f.parse_attrs("serde")?;
+        let fa = field_attrs(f)?;
         let ty = f.ty();
         let x = local(i);
+        let missing = missing_value(f, &fa, ia);
         if fa.skip_de() {
-            let d = default_of(&fa);
-            seq.push(quote! { let #x: #ty = #d; });
+            seq.push(quote! { let #x: #ty = #missing; });
         } else {
             let kn = num(k);
+            let missing = match missing {
+                Some(d) => d,
+                None => {
+                    quote! { return ::std::result::Result::Err(<__A::Error as #de::Error>::invalid_length(#kn, &self)) }
+                }
+            };
             match borrow_cow_seed(t, f, &fa)? {
                 Some(seed) => {
-                    seq.push(quote! { let #x: #ty = match #de::SeqAccess::next_element_seed(&mut __seq, #seed)? { ::std::option::Option::Some(::std::borrow::Cow::Borrowed(__v)) => ::std::borrow::Cow::Borrowed(__v), ::std::option::Option::Some(::std::borrow::Cow::Owned(__v)) => ::std::borrow::Cow::Owned(__v), ::std::option::Option::None => return ::std::result::Result::Err(<__A::Error as #de::Error>::invalid_length(#kn, &self)), }; });
+                    seq.push(quote! { let #x: #ty = match #de::SeqAccess::next_element_seed(&mut __seq, #seed)? { ::std::option::Option::Some(::std::borrow::Cow::Borrowed(__v)) => ::std::borrow::Cow::Borrowed(__v), ::std::option::Option::Some(::std::borrow::Cow::Owned(__v)) => ::std::borrow::Cow::Owned(__v), ::std::option::Option::None => #missing, }; });
                 }
                 None => {
-                    seq.push(quote! { let #x: #ty = match #de::SeqAccess::next_element::<#ty>(&mut __seq)? { ::std::option::Option::Some(__v) => __v, ::std::option::Option::None => return ::std::result::Result::Err(<__A::Error as #de::Error>::invalid_length(#kn, &self)), }; });
+                    seq.push(quote! { let #x: #ty = match #de::SeqAccess::next_element::<#ty>(&mut __seq)? { ::std::option::Option::Some(__v) => __v, ::std::option::Option::None => #missing, }; });
                 }
             }
             k += 1;
@@ -1149,7 +1426,7 @@ fn struct_visitor(
         Kind::Tuple => {
             if v.fields().len() == 1 && prefix.is_empty() {
                 let f0 = &v.fields()[0];
-                let fa0: Attrs = f0.parse_attrs("serde")?;
+                let fa0 = field_attrs(f0)?;
                 let ty = f0.ty();
                 let x = local(0);
                 let read0 = match borrow_cow_seed(t, f0, &fa0)? {
@@ -1167,7 +1444,7 @@ fn struct_visitor(
             let fid = c(format!("__{}_{}Field", t.name(), prefix).as_str());
             out.push(&identifier(
                 &fid,
-                &field_names(v, ia)?,
+                &field_names(v, field_rule(t, ia, v)?)?,
                 ia.deny_unknown_fields,
                 false,
             ));
@@ -1197,16 +1474,17 @@ fn visit_map(
 ) -> Result<Code, Error> {
     let de = c(DE);
     let de_lt_code = c(de_lt);
+    let rule = field_rule(t, ia, v)?;
     let mut lets: Vec<Code> = Vec::new();
     let mut arms: Vec<Code> = Vec::new();
     let mut finals: Vec<Code> = Vec::new();
     let mut k = 0;
     let mut i = 0;
     for f in v.fields().iter() {
-        let fa: Attrs = f.parse_attrs("serde")?;
+        let fa = field_attrs(f)?;
         let ty = f.ty();
         let x = local(i);
-        let dn = data_name(f.ident().to_string().as_str(), &fa, ia.rule(), false);
+        let dn = data_name(f.ident().to_string().as_str(), &fa, rule, false);
         if !fa.skip_de() {
             lets.push(
                 quote! { let mut #x: ::std::option::Option<#ty> = ::std::option::Option::None; },
@@ -1221,13 +1499,9 @@ fn visit_map(
             arms.push(quote! { #fid::#fk => { if #x.is_some() { return ::std::result::Result::Err(<__A::Error as #de::Error>::duplicate_field(#dn)); } #x = ::std::option::Option::Some(#read_val); } });
             k += 1;
         }
-        let missing = if fa.default.is_some() || fa.skip_de() {
-            default_of(&fa)
-        } else if ia.default.is_some() {
-            let fi = f.ident();
-            quote! { __default.#fi }
-        } else {
-            quote! { ::serde::private::missing_field::<#ty, __A::Error>(#dn)? }
+        let missing = match missing_value(f, &fa, ia) {
+            Some(d) => d,
+            None => quote! { ::serde::private::missing_field::<#ty, __A::Error>(#dn)? },
         };
         if fa.skip_de() {
             finals.push(quote! { let #x: #ty = #missing; });
@@ -1236,11 +1510,7 @@ fn visit_map(
         }
         i += 1;
     }
-    let mut dflt = Code::new();
-    if ia.default.is_some() {
-        let d = default_of(ia);
-        dflt = quote! { let __default: #value = #d; };
-    }
+    let dflt = container_default(v, ia, value)?;
     Ok(
         quote! { fn visit_map<__A: #de::MapAccess<#de_lt_code>>(self, __m: __A) -> ::std::result::Result<#value, __A::Error> {
         let mut __map = __m;
@@ -1257,21 +1527,23 @@ fn visit_map(
 // An identifier enum (fields or variants) and its Deserialize<'de>: from a
 // name, bytes, or index; an unknown one is __ignore (fields) or an error
 // (variants, and fields with deny_unknown_fields).
-fn identifier(name: &Code, names: &[String], deny: bool, variants: bool) -> Code {
+// Each name comes with its index.
+fn identifier(name: &Code, names: &[(usize, String)], deny: bool, variants: bool) -> Code {
     let de = c(DE);
     let mut cases: Vec<Code> = Vec::new();
     let mut by_str: Vec<Code> = Vec::new();
     let mut by_index: Vec<Code> = Vec::new();
-    for i in 0..names.len() {
+    let mut below = 0usize;
+    for (i, n) in names.iter() {
         let f = c(format!("__f{}", i).as_str());
-        let n = names[i].clone();
-        let ix = num(i);
+        let ix = num(*i);
+        below = *i + 1;
         cases.push(quote! { #f, });
         by_str.push(quote! { #n => ::std::result::Result::Ok(#name::#f), });
         by_index.push(quote! { #ix => ::std::result::Result::Ok(#name::#f), });
     }
     let vis = c(format!("{}Visitor", name.text()).as_str());
-    let list = name_list(names);
+    let list = name_list(&plain(names.to_vec()));
     let unknown_str = if variants {
         quote! { return ::std::result::Result::Err(__E::unknown_variant(__v, #list)) }
     } else if deny {
@@ -1279,7 +1551,7 @@ fn identifier(name: &Code, names: &[String], deny: bool, variants: bool) -> Code
     } else {
         quote! { ::std::result::Result::Ok(#name::__ignore) }
     };
-    let below = format!("an index below {}", names.len());
+    let below = format!("an index below {}", below);
     let bad_index = if variants || deny {
         quote! { ::std::result::Result::Err(__E::invalid_value(#de::Unexpected::Unsigned(__v), &#below)) }
     } else {
@@ -1305,6 +1577,15 @@ fn identifier(name: &Code, names: &[String], deny: bool, variants: bool) -> Code
     } }
 }
 
+// The variant v that has no content in the data (see style).
+fn read_as_unit(v: &Variant) -> Result<Code, Error> {
+    let mut vals: Vec<Code> = Vec::new();
+    for f in v.fields().iter() {
+        vals.push(default_of(&field_attrs(f)?));
+    }
+    Ok(v.construct(vals.as_slice()))
+}
+
 // An enum's visitor (externally tagged): the variant identifier, then the
 // variant's content (a visitor per tuple and struct variant).
 fn enum_visitor(t: &TypeInfo, de_lt: &str, ia: &Attrs, vis: &Code) -> Result<Code, Error> {
@@ -1317,16 +1598,20 @@ fn enum_visitor(t: &TypeInfo, de_lt: &str, ia: &Attrs, vis: &Code) -> Result<Cod
     let mk = marker();
     let mut arms: Vec<Code> = Vec::new();
     for v in t.variants().iter() {
+        if variant_attrs(v)?.skip_de() {
+            continue;
+        }
         let path = v.path();
         let f = c(format!("__f{}", v.index()).as_str());
-        let arm = match v.kind() {
+        let arm = match style(v, false)? {
             Kind::Unit => {
+                let path = read_as_unit(v)?;
                 quote! { { #de::VariantAccess::unit_variant(__va)?; ::std::result::Result::Ok(#path) } }
             }
             Kind::Tuple => {
                 if v.fields().len() == 1 {
                     let f0 = &v.fields()[0];
-                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let fa0 = field_attrs(f0)?;
                     let ty = f0.ty();
                     match borrow_cow_seed(t, f0, &fa0)? {
                         Some(seed) => {
@@ -1347,7 +1632,7 @@ fn enum_visitor(t: &TypeInfo, de_lt: &str, ia: &Attrs, vis: &Code) -> Result<Cod
                         &vv,
                         format!("{}_", v.name()).as_str(),
                     )?);
-                    let n = num(v.fields().len());
+                    let n = num(read_count(v)?);
                     quote! { #de::VariantAccess::tuple_variant(__va, #n, #vv#mk) }
                 }
             }
@@ -1362,7 +1647,7 @@ fn enum_visitor(t: &TypeInfo, de_lt: &str, ia: &Attrs, vis: &Code) -> Result<Cod
                     &vv,
                     format!("{}_", v.name()).as_str(),
                 )?);
-                let list = name_list(&field_names(v, ia)?);
+                let list = name_list(&plain(field_names(v, field_rule(t, ia, v)?)?));
                 quote! { #de::VariantAccess::struct_variant(__va, #list, #vv#mk) }
             }
         };
@@ -1390,13 +1675,17 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
     let p = c("::serde::private");
     let mut out = Code::new();
     let mk = marker();
-    let tname = t.name().to_string();
-    let list = name_list(&variant_names(t, ia)?);
+    let tname = type_name(t, ia);
+    let list = name_list(&plain(variant_names(t, ia)?));
     let mut arms: Vec<Code> = Vec::new();
     for v in t.variants().iter() {
         let path = v.path();
-        let va: Attrs = v.parse_attrs("serde")?;
-        let vname = data_name(v.name().to_string().as_str(), &va, ia.rule(), true);
+        let va = variant_attrs(v)?;
+        if va.skip_de() {
+            continue;
+        }
+        let vname = data_name(v.name().to_string().as_str(), &va, ia.rename_all, true);
+        let kind = style(v, false)?;
         let newtype = v.kind() == Kind::Tuple && v.fields().len() == 1;
         let vv = c(format!("__{}_{}_Visitor", t.name(), v.name()).as_str());
         if v.kind() == Kind::Named || (v.kind() == Kind::Tuple && !newtype) {
@@ -1424,11 +1713,14 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
             c("deserialize_seq")
         };
         let arm = match r {
-            Repr::Internal(_) => match v.kind() {
-                Kind::Unit => quote! { #vname => ::std::result::Result::Ok(#path), },
+            Repr::Internal(_) => match kind {
+                Kind::Unit => {
+                    let path = read_as_unit(v)?;
+                    quote! { #vname => ::std::result::Result::Ok(#path), }
+                }
                 Kind::Tuple => {
                     let f0 = &v.fields()[0];
-                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let fa0 = field_attrs(f0)?;
                     let ty = f0.ty();
                     match borrow_cow_seed(t, f0, &fa0)? {
                         Some(seed) => {
@@ -1445,11 +1737,12 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
             },
             Repr::Adjacent(_, content) => {
                 let missing = quote! { ::std::option::Option::None => ::std::result::Result::Err(<__D::Error as #de::Error>::missing_field(#content)), };
-                if v.kind() == Kind::Unit {
+                if kind == Kind::Unit {
+                    let path = read_as_unit(v)?;
                     quote! { #vname => ::std::result::Result::Ok(#path), }
                 } else if newtype {
                     let f0 = &v.fields()[0];
-                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let fa0 = field_attrs(f0)?;
                     let ty = f0.ty();
                     let read0 = match borrow_cow_seed(t, f0, &fa0)? {
                         Some(seed) => {
@@ -1459,17 +1752,24 @@ fn de_tagged(t: &TypeInfo, de_lt: &str, ia: &Attrs, r: &Repr) -> Result<Code, Er
                             quote! { <#ty as #de::Deserialize<#de_lt_code>>::deserialize(#p::ContentDeserializer::<__D::Error>::new(__v))? }
                         }
                     };
+                    let missing = match fa0.borrow {
+                        Some(_) => missing,
+                        None => {
+                            quote! { ::std::option::Option::None => ::std::result::Result::Ok(#path(#p::missing_field::<#ty, __D::Error>(#content)?)), }
+                        }
+                    };
                     quote! { #vname => match __val { ::std::option::Option::Some(__v) => ::std::result::Result::Ok(#path(#read0)), #missing }, }
                 } else {
                     quote! { #vname => match __val { ::std::option::Option::Some(__v) => #de::Deserializer::#read(#p::ContentDeserializer::<__D::Error>::new(__v), #vv#mk), #missing }, }
                 }
             }
             _ => {
-                if v.kind() == Kind::Unit {
-                    quote! { if let #p::Content::Unit = &__c { return ::std::result::Result::Ok(#path); } }
+                if kind == Kind::Unit {
+                    let path = read_as_unit(v)?;
+                    quote! { if let #p::Content::Unit | #p::Content::None = &__c { return ::std::result::Result::Ok(#path); } }
                 } else if newtype {
                     let f0 = &v.fields()[0];
-                    let fa0: Attrs = f0.parse_attrs("serde")?;
+                    let fa0 = field_attrs(f0)?;
                     let ty = f0.ty();
                     match borrow_cow_seed(t, f0, &fa0)? {
                         Some(seed) => {
@@ -1522,13 +1822,20 @@ mod tests {
         assert!(RenameRule::from_value(&AttrValue::Str("unknown_case".to_string(), 0)).is_none());
         assert!(RenameRule::from_value(&AttrValue::Int(42, 0)).is_none());
 
-        // "lowercase" must lowercase both struct fields and enum variants.
-        assert_eq!(renamed("UserName", Some(RenameRule::Lower), false), "username");
-        assert_eq!(renamed("user_ID", Some(RenameRule::Lower), false), "user_id");
+        // Fields count as lowercase and snake_case already.
+        assert_eq!(renamed("user_ID", Some(RenameRule::Lower), false), "user_ID");
+        assert_eq!(renamed("user_ID", Some(RenameRule::Snake), false), "user_ID");
         assert_eq!(renamed("FirstVariant", Some(RenameRule::Lower), true), "firstvariant");
         assert_eq!(renamed("user_name", Some(RenameRule::Camel), false), "userName");
         assert_eq!(renamed("FirstVariant", Some(RenameRule::Snake), true), "first_variant");
         assert_eq!(renamed("user_name", Some(RenameRule::Kebab), false), "user-name");
+
+        // Letters and leading underscores of a field stay as they are.
+        assert_eq!(renamed("_id", Some(RenameRule::Snake), false), "_id");
+        assert_eq!(renamed("_id", Some(RenameRule::Camel), false), "id");
+        assert_eq!(renamed("user_ID", Some(RenameRule::Camel), false), "userID");
+        assert_eq!(renamed("user_ID", Some(RenameRule::Pascal), false), "UserID");
+        assert_eq!(renamed("a__b", Some(RenameRule::Kebab), false), "a--b");
     }
 
     #[test]

@@ -501,3 +501,310 @@ fn derive_zero_copy_borrowing() {
         other => panic!("unexpected serialized content: {:?}", other),
     }
 }
+
+// The data as JSON-like text, to compare it at a glance.
+fn show(c: &Content) -> String {
+    match c {
+        Content::Bool(b) => b.to_string(),
+        Content::I64(n) => n.to_string(),
+        Content::U64(n) => n.to_string(),
+        Content::F64(f) => f.to_string(),
+        Content::String(s) => format!("'{}'", s),
+        Content::Str(s) => format!("'{}'", s),
+        Content::None | Content::Unit => "null".to_string(),
+        Content::Some(x) => show(&**x),
+        Content::Newtype(x) => show(&**x),
+        Content::Seq(v) => {
+            let parts: Vec<String> = v.iter().map(show).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Content::Map(v) => {
+            let parts: Vec<String> = v
+                .iter()
+                .map(|(k, x)| format!("{}:{}", show(k), show(x)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        other => format!("{:?}", other),
+    }
+}
+
+fn written<T: Serialize>(value: &T) -> String {
+    match value.serialize(ContentSerializer) {
+        Ok(c) => show(&c),
+        Err(e) => format!("error: {}", e),
+    }
+}
+
+fn read<T: for<'de> Deserialize<'de>>(c: Content<'static>) -> Result<T, String> {
+    T::deserialize(ContentDeserializer::<TestError>::new(c)).map_err(|e| e.to_string())
+}
+
+fn ints(v: &[i64]) -> Content<'static> {
+    Content::Seq(v.iter().map(|n| Content::I64(*n)).collect())
+}
+
+fn entries(v: Vec<(&'static str, Content<'static>)>) -> Content<'static> {
+    Content::Map(v.into_iter().map(|(k, x)| (Content::Str(k), x)).collect())
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(untagged)]
+enum Shapes {
+    One([i64; 1]),
+    Pair(i64, i64),
+    Three { a: i64, b: i64, c: i64 },
+    Many(Vec<i64>),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "t", content = "c")]
+enum Adjacent {
+    Pair(i64, i64),
+    Maybe(Option<i64>),
+    Num(i64),
+}
+
+#[test]
+fn left_over_elements_are_an_error() {
+    // As in serde: a sequence that is too long does not match.
+    assert_eq!(read::<Shapes>(ints(&[1])), Ok(Shapes::One([1])));
+    assert_eq!(read::<Shapes>(ints(&[1, 2])), Ok(Shapes::Pair(1, 2)));
+    assert_eq!(read::<Shapes>(ints(&[1, 2, 3])), Ok(Shapes::Three { a: 1, b: 2, c: 3 }));
+    assert_eq!(read::<Shapes>(ints(&[1, 2, 3, 4])), Ok(Shapes::Many(vec![1, 2, 3, 4])));
+
+    let long = entries(vec![("t", Content::Str("Pair")), ("c", ints(&[1, 2, 3]))]);
+    assert_eq!(
+        read::<Adjacent>(long),
+        Err("invalid length 3, expected 2 elements in sequence".to_string())
+    );
+    assert!(read::<(i64, i64)>(ints(&[1, 2, 3])).is_err());
+    assert!(read::<ExternalEnum>(entries(vec![("Pair", ints(&[1, 2, 3]))])).is_err());
+}
+
+#[test]
+fn missing_content_and_duplicate_tags() {
+    let only_tag = |t: &'static str| entries(vec![("t", Content::Str(t))]);
+    assert_eq!(read::<Adjacent>(only_tag("Maybe")), Ok(Adjacent::Maybe(None)));
+    assert_eq!(read::<Adjacent>(only_tag("Num")), Err("missing field `c`".to_string()));
+
+    let twice = entries(vec![("kind", Content::Str("Ping")), ("kind", Content::Str("Ping"))]);
+    assert_eq!(read::<InternalEnum>(twice), Err("duplicate field `kind`".to_string()));
+}
+
+#[test]
+fn floats_are_not_integers() {
+    assert!(read::<i64>(Content::F64(2.0)).is_err());
+    assert!(read::<u8>(Content::F64(2.0)).is_err());
+    assert_eq!(read::<f64>(Content::F64(2.0)), Ok(2.0));
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct Skipping(
+    i64,
+    #[serde(skip)]
+    i64,
+    #[serde(skip_serializing_if = "is_zero", default)]
+    i64,
+);
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+enum SkipExternal {
+    T(
+        #[serde(skip)]
+        i64,
+        i64,
+        #[serde(skip_serializing_if = "is_zero", default)]
+        i64,
+    ),
+    N(
+        #[serde(skip)]
+        i64,
+    ),
+    S {
+        #[serde(skip)]
+        a: i64,
+        b: i64,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "t", content = "c")]
+enum SkipAdjacent {
+    T(
+        #[serde(skip)]
+        i64,
+        i64,
+        #[serde(skip_serializing_if = "is_zero", default)]
+        i64,
+    ),
+    N(
+        #[serde(skip)]
+        i64,
+    ),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(untagged)]
+enum SkipUntagged {
+    T(
+        #[serde(skip)]
+        i64,
+        i64,
+        i64,
+    ),
+    N(
+        #[serde(skip)]
+        i64,
+    ),
+}
+
+#[test]
+fn skipped_tuple_fields_are_not_written() {
+    assert_eq!(written(&Skipping(1, 2, 3)), "[1,3]");
+    assert_eq!(written(&Skipping(1, 2, 0)), "[1]");
+    assert_eq!(roundtrip(&Skipping(1, 2, 3)), Ok(Skipping(1, 0, 3)));
+    assert_eq!(roundtrip(&Skipping(1, 2, 0)), Ok(Skipping(1, 0, 0)));
+
+    assert_eq!(written(&SkipExternal::T(1, 2, 3)), "{'T':[2,3]}");
+    assert_eq!(roundtrip(&SkipExternal::T(1, 2, 0)), Ok(SkipExternal::T(0, 2, 0)));
+    assert_eq!(written(&SkipExternal::N(5)), "'N'");
+    assert_eq!(roundtrip(&SkipExternal::N(5)), Ok(SkipExternal::N(0)));
+    assert_eq!(written(&SkipExternal::S { a: 1, b: 2 }), "{'S':{'b':2}}");
+
+    assert_eq!(written(&SkipAdjacent::T(1, 2, 0)), "{'t':'T','c':[2]}");
+    assert_eq!(roundtrip(&SkipAdjacent::T(1, 2, 3)), Ok(SkipAdjacent::T(0, 2, 3)));
+    assert_eq!(written(&SkipAdjacent::N(5)), "{'t':'N'}");
+    assert_eq!(roundtrip(&SkipAdjacent::N(5)), Ok(SkipAdjacent::N(0)));
+
+    assert_eq!(written(&SkipUntagged::T(1, 2, 3)), "[2,3]");
+    assert_eq!(roundtrip(&SkipUntagged::T(1, 2, 3)), Ok(SkipUntagged::T(0, 2, 3)));
+    assert_eq!(written(&SkipUntagged::N(5)), "null");
+    assert_eq!(roundtrip(&SkipUntagged::N(5)), Ok(SkipUntagged::N(0)));
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum VariantCase {
+    KeyDown {
+        key_code: i64,
+    },
+    #[serde(rename_all = "UPPERCASE")]
+    KeyUp {
+        key_code: i64,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+enum FieldCase {
+    KeyDown { key_code: i64 },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+enum Hidden {
+    A,
+    #[serde(skip)]
+    B(i64),
+    #[serde(skip_deserializing)]
+    C,
+    #[serde(skip_serializing)]
+    D,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "t")]
+enum HiddenTagged {
+    A,
+    #[serde(skip)]
+    B {
+        x: i64,
+    },
+}
+
+#[test]
+fn variant_attributes() {
+    let down = VariantCase::KeyDown { key_code: 1 };
+    assert_eq!(written(&down), "{'keyDown':{'key_code':1}}");
+    assert_eq!(roundtrip(&down), Ok(down));
+    let up = VariantCase::KeyUp { key_code: 1 };
+    assert_eq!(written(&up), "{'keyUp':{'KEY_CODE':1}}");
+    assert_eq!(roundtrip(&up), Ok(up));
+    let field = FieldCase::KeyDown { key_code: 1 };
+    assert_eq!(written(&field), "{'kind':'key_down','keyCode':1}");
+    assert_eq!(roundtrip(&field), Ok(field));
+
+    assert_eq!(roundtrip(&Hidden::A), Ok(Hidden::A));
+    assert_eq!(written(&Hidden::B(1)), "error: the enum variant Hidden::B cannot be serialized");
+    assert_eq!(
+        read::<Hidden>(Content::Str("B")),
+        Err("unknown variant `B`, expected one of `A`, `D`".to_string())
+    );
+    assert_eq!(written(&Hidden::C), "'C'");
+    assert!(read::<Hidden>(Content::Str("C")).is_err());
+    assert_eq!(read::<Hidden>(Content::Str("D")), Ok(Hidden::D));
+    // The index is that of the enum, as it is written by binary formats.
+    assert_eq!(
+        read::<Hidden>(entries(vec![("D", Content::Unit)])),
+        Ok(Hidden::D)
+    );
+    assert!(written(&HiddenTagged::B { x: 1 }).starts_with("error"));
+    assert!(read::<HiddenTagged>(entries(vec![("t", Content::Str("B")), ("x", Content::I64(1))])).is_err());
+}
+
+fn seven() -> i64 {
+    7
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+struct Tail {
+    a: i64,
+    #[serde(default = "seven")]
+    b: i64,
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(default)]
+struct AllDefault {
+    a: i64,
+    b: i64,
+    #[serde(skip)]
+    c: i64,
+}
+
+impl Default for AllDefault {
+    fn default() -> AllDefault {
+        AllDefault { a: 1, b: 2, c: 3 }
+    }
+}
+
+#[test]
+fn defaults_for_missing_elements() {
+    assert_eq!(read::<Tail>(ints(&[1])), Ok(Tail { a: 1, b: 7 }));
+    assert!(read::<Tail>(ints(&[])).is_err());
+    assert_eq!(read::<AllDefault>(ints(&[9])), Ok(AllDefault { a: 9, b: 2, c: 3 }));
+    // A skipped field is from the type's default too, however it is read.
+    assert_eq!(read::<AllDefault>(entries(vec![])), Ok(AllDefault { a: 1, b: 2, c: 3 }));
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(tag = "t")]
+enum WithUnit {
+    Info(UnitStruct),
+    Nothing(()),
+}
+
+#[test]
+fn a_tagged_variant_with_a_unit_inside() {
+    assert_eq!(written(&WithUnit::Info(UnitStruct)), "{'t':'Info'}");
+    assert_eq!(roundtrip(&WithUnit::Info(UnitStruct)), Ok(WithUnit::Info(UnitStruct)));
+    assert_eq!(roundtrip(&WithUnit::Nothing(())), Ok(WithUnit::Nothing(())));
+}

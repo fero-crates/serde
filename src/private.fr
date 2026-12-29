@@ -410,16 +410,26 @@ impl<'de, E: Error> Deserializer<'de> for ContentDeserializer<'de, E> {
             Content::Some(x) => visitor.visit_some(ContentDeserializer::<E>::new(*x)),
             Content::Unit => visitor.visit_unit(),
             Content::Newtype(x) => visitor.visit_newtype_struct(ContentDeserializer::<E>::new(*x)),
-            Content::Seq(v) => visitor.visit_seq(ContentSeq::<E> {
-                iter: v.into_iter(),
-                marker: PhantomData,
-            }),
-            Content::Map(v) => visitor.visit_map(ContentMap::<E> {
-                iter: v.into_iter(),
-                value: None,
-                marker: PhantomData,
-            }),
+            Content::Seq(v) => visit_content_seq(v, visitor),
+            Content::Map(v) => visit_content_map(v, visitor),
         }
+    }
+
+    // The content of an internally tagged variant is a map without the tag, so
+    // an empty one is what a `()` or unit struct inside the variant gets.
+    fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, E> {
+        match &self.content {
+            Content::Map(v) if v.is_empty() => visitor.visit_unit(),
+            _ => self.deserialize_any(visitor),
+        }
+    }
+
+    fn deserialize_unit_struct<V: Visitor<'de>>(
+        self,
+        _name: &str,
+        visitor: V,
+    ) -> Result<V::Value, E> {
+        self.deserialize_unit(visitor)
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, E> {
@@ -480,6 +490,46 @@ impl<'de, E: Error> Deserializer<'de> for ContentDeserializer<'de, E> {
             c => Err(E::invalid_type(c.unexpected(), &"a string or a map")),
         }
     }
+}
+
+// An error if a visitor left entries of the `len` unread.
+fn check_end<E: Error>(len: usize, left: usize, what: &str) -> Result<(), E> {
+    if left == 0 {
+        return Ok(());
+    }
+    let read = len - left;
+    let s = if read == 1 { "" } else { "s" };
+    let expected = format!("{} element{} in {}", read, s, what);
+    Err(E::invalid_length(len, &expected.as_str()))
+}
+
+fn visit_content_seq<'de, V: Visitor<'de>, E: Error>(
+    v: Vec<Content<'de>>,
+    visitor: V,
+) -> Result<V::Value, E> {
+    let len = v.len();
+    let mut seq = ContentSeq::<E> {
+        iter: v.into_iter(),
+        marker: PhantomData,
+    };
+    let value = visitor.visit_seq(&mut seq)?;
+    check_end::<E>(len, seq.iter.len(), "sequence")?;
+    Ok(value)
+}
+
+fn visit_content_map<'de, V: Visitor<'de>, E: Error>(
+    v: Vec<(Content<'de>, Content<'de>)>,
+    visitor: V,
+) -> Result<V::Value, E> {
+    let len = v.len();
+    let mut map = ContentMap::<E> {
+        iter: v.into_iter(),
+        value: None,
+        marker: PhantomData,
+    };
+    let value = visitor.visit_map(&mut map)?;
+    check_end::<E>(len, map.iter.len(), "map")?;
+    Ok(value)
 }
 
 struct ContentSeq<'de, E> {
@@ -608,10 +658,7 @@ impl<'de, E: Error> VariantAccess<'de> for ContentVariant<'de, E> {
 
     fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value, E> {
         match self.value {
-            Some(Content::Seq(v)) => visitor.visit_seq(ContentSeq::<E> {
-                iter: v.into_iter(),
-                marker: PhantomData,
-            }),
+            Some(Content::Seq(v)) => visit_content_seq(v, visitor),
             Some(c) => Err(E::invalid_type(c.unexpected(), &"tuple variant")),
             None => Err(E::invalid_type(Unexpected::UnitVariant, &"tuple variant")),
         }
@@ -619,15 +666,8 @@ impl<'de, E: Error> VariantAccess<'de> for ContentVariant<'de, E> {
 
     fn struct_variant<V: Visitor<'de>>(self, _fields: &[&str], visitor: V) -> Result<V::Value, E> {
         match self.value {
-            Some(Content::Map(v)) => visitor.visit_map(ContentMap::<E> {
-                iter: v.into_iter(),
-                value: None,
-                marker: PhantomData,
-            }),
-            Some(Content::Seq(v)) => visitor.visit_seq(ContentSeq::<E> {
-                iter: v.into_iter(),
-                marker: PhantomData,
-            }),
+            Some(Content::Map(v)) => visit_content_map(v, visitor),
+            Some(Content::Seq(v)) => visit_content_seq(v, visitor),
             Some(c) => Err(E::invalid_type(c.unexpected(), &"struct variant")),
             None => Err(E::invalid_type(Unexpected::UnitVariant, &"struct variant")),
         }
@@ -683,17 +723,8 @@ impl<'a, 'de, E: Error> Deserializer<'de> for ContentRefDeserializer<'a, 'de, E>
             Content::Newtype(x) => {
                 visitor.visit_newtype_struct(ContentRefDeserializer::<E>::new(&**x))
             }
-            Content::Seq(v) => visitor.visit_seq(ContentRefSeq::<E> {
-                items: v.as_slice(),
-                at: 0,
-                marker: PhantomData,
-            }),
-            Content::Map(v) => visitor.visit_map(ContentRefMap::<E> {
-                items: v.as_slice(),
-                at: 0,
-                value: None,
-                marker: PhantomData,
-            }),
+            Content::Seq(v) => visit_content_ref_seq(v.as_slice(), visitor),
+            Content::Map(v) => visit_content_ref_map(v.as_slice(), visitor),
         }
     }
 
@@ -749,6 +780,35 @@ impl<'a, 'de, E: Error> Deserializer<'de> for ContentRefDeserializer<'a, 'de, E>
             c => Err(E::invalid_type(c.unexpected(), &"a string or a map")),
         }
     }
+}
+
+fn visit_content_ref_seq<'a, 'de, V: Visitor<'de>, E: Error>(
+    items: &'a [Content<'de>],
+    visitor: V,
+) -> Result<V::Value, E> {
+    let mut seq = ContentRefSeq::<E> {
+        items,
+        at: 0,
+        marker: PhantomData,
+    };
+    let value = visitor.visit_seq(&mut seq)?;
+    check_end::<E>(items.len(), items.len() - seq.at, "sequence")?;
+    Ok(value)
+}
+
+fn visit_content_ref_map<'a, 'de: 'a, V: Visitor<'de>, E: Error>(
+    items: &'a [(Content<'de>, Content<'de>)],
+    visitor: V,
+) -> Result<V::Value, E> {
+    let mut map = ContentRefMap::<E> {
+        items,
+        at: 0,
+        value: None,
+        marker: PhantomData,
+    };
+    let value = visitor.visit_map(&mut map)?;
+    check_end::<E>(items.len(), items.len() - map.at, "map")?;
+    Ok(value)
 }
 
 struct ContentRefSeq<'a, 'de, E> {
@@ -873,11 +933,7 @@ impl<'a, 'de, E: Error> VariantAccess<'de> for ContentRefVariant<'a, 'de, E> {
 
     fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value, E> {
         match self.value {
-            Some(Content::Seq(v)) => visitor.visit_seq(ContentRefSeq::<E> {
-                items: v.as_slice(),
-                at: 0,
-                marker: PhantomData,
-            }),
+            Some(Content::Seq(v)) => visit_content_ref_seq(v.as_slice(), visitor),
             Some(c) => Err(E::invalid_type(c.unexpected(), &"tuple variant")),
             None => Err(E::invalid_type(Unexpected::UnitVariant, &"tuple variant")),
         }
@@ -885,17 +941,8 @@ impl<'a, 'de, E: Error> VariantAccess<'de> for ContentRefVariant<'a, 'de, E> {
 
     fn struct_variant<V: Visitor<'de>>(self, _fields: &[&str], visitor: V) -> Result<V::Value, E> {
         match self.value {
-            Some(Content::Map(v)) => visitor.visit_map(ContentRefMap::<E> {
-                items: v.as_slice(),
-                at: 0,
-                value: None,
-                marker: PhantomData,
-            }),
-            Some(Content::Seq(v)) => visitor.visit_seq(ContentRefSeq::<E> {
-                items: v.as_slice(),
-                at: 0,
-                marker: PhantomData,
-            }),
+            Some(Content::Map(v)) => visit_content_ref_map(v.as_slice(), visitor),
+            Some(Content::Seq(v)) => visit_content_ref_seq(v.as_slice(), visitor),
             Some(c) => Err(E::invalid_type(c.unexpected(), &"struct variant")),
             None => Err(E::invalid_type(Unexpected::UnitVariant, &"struct variant")),
         }
@@ -941,7 +988,10 @@ impl<'a, 'de> Visitor<'de> for TaggedContentVisitor<'a> {
         let mut tag: Option<String> = None;
         let mut rest: Vec<(Content<'de>, Content<'de>)> = Vec::new();
         while let Some((k, v)) = map.next_entry::<Content<'de>, Content<'de>>()? {
-            if tag.is_none() && k.as_str_eq(self.tag_name) {
+            if k.as_str_eq(self.tag_name) {
+                if tag.is_some() {
+                    return Err(<A::Error as Error>::duplicate_field(self.tag_name));
+                }
                 match v.into_tag_string() {
                     Ok(s) => tag = Some(s),
                     Err(v) => {
@@ -1065,7 +1115,10 @@ pub fn take_tag<'de, E: Error>(
     let mut name: Option<String> = None;
     let mut rest: Vec<(Content<'de>, Content<'de>)> = Vec::new();
     for (k, v) in entries {
-        if name.is_none() && k.as_str_eq(tag) {
+        if k.as_str_eq(tag) {
+            if name.is_some() {
+                return Err(E::duplicate_field(tag));
+            }
             match v.into_tag_string() {
                 Ok(s) => name = Some(s),
                 Err(v) => return Err(E::invalid_type(v.unexpected(), &"a variant's name")),

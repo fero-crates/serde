@@ -1126,17 +1126,6 @@ impl<'de, T: FromI128> Visitor<'de> for IntVisitor<T> {
         }
         Ok(T::from_i128(w))
     }
-
-    fn visit_f64<E: Error>(self, v: f64) -> Result<T, E> {
-        if !v.is_finite() || v != v.trunc() || v < self.lo as f64 || v > self.hi as f64 {
-            return Err(E::invalid_type(Unexpected::Float(v), &self));
-        }
-        let w = v as i128;
-        if w < self.lo || w > self.hi {
-            return Err(E::invalid_type(Unexpected::Float(v), &self));
-        }
-        Ok(T::from_i128(w))
-    }
 }
 
 fn int_visitor<T>(what: &'static str, lo: i128, hi: i128) -> IntVisitor<T> {

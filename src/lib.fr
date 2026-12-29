@@ -66,13 +66,50 @@
 //!
 //! The derives support `#[serde(...)]` attributes:
 //!
-//! - on a struct or enum: `rename_all = "..."` (`lowercase`, `UPPERCASE`, `PascalCase`,
-//!   `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`),
-//!   `deny_unknown_fields`, `default` (missing fields from the type's `Default`), and the enum
-//!   representations below;
+//! - on a struct or enum: `rename = "name"` (the type's name, which most formats do not write),
+//!   `rename_all = "..."` (`lowercase`, `UPPERCASE`, `PascalCase`, `camelCase`, `snake_case`,
+//!   `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`), `deny_unknown_fields`;
+//! - on a struct: `default` or `default = "path"` (missing fields from the type's `Default`);
+//! - on an enum: `rename_all_fields = "..."`, and the representations below;
 //! - on a field: `rename = "name"`, `skip`, `skip_serializing`, `skip_deserializing`, `default` or
 //!   `default = "path"`, `skip_serializing_if = "path"`, `borrow`;
-//! - on a variant: `rename = "name"`.
+//! - on a variant: `rename = "name"`, `rename_all = "..."` (its fields), `skip`,
+//!   `skip_serializing`, `skip_deserializing`.
+//!
+//! `rename_all` on an enum renames its variants. The fields of its variants
+//! keep their names unless `rename_all_fields` on the enum or `rename_all` on
+//! the variant is given:
+//!
+//! ```fero
+//! use serde::Serialize;
+//!
+//! #[derive(Serialize)]
+//! #[serde(
+//!     tag = "kind",
+//!     rename_all = "camelCase",
+//!     rename_all_fields = "camelCase"
+//! )]
+//! enum Event {
+//!     // {"kind": "keyDown", "keyCode": 65}
+//!     KeyDown { key_code: u32 },
+//! }
+//! ```
+//!
+//! A tuple field that is skipped is left out of the sequence, so with
+//! `skip_serializing_if` the fields after it move up; give the fields at the
+//! end a `default` to read such data again.
+//!
+//! An attribute that means nothing where it stands is an error:
+//!
+//! ```compile_fail
+//! use serde::Serialize;
+//!
+//! #[derive(Serialize)]
+//! struct User {
+//!     #[serde(rename_all = "camelCase")]
+//!     user_name: String,
+//! }
+//! ```
 //!
 //! Enums are externally tagged by default (`"Variant"` or
 //! `{"Variant": content}`); `#[serde(tag = "t")]` makes them internally
@@ -583,43 +620,18 @@ mod tests {
             Ok(None)
         );
 
-        // IntVisitor::visit_f64 must reject 2^63 for i64 and 2^64 for u64 (no silent wrap).
-        assert!(
-            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                9223372036854775808.0
-            )))
-            .is_err()
-        );
-        assert!(
-            u64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                18446744073709551616.0
-            )))
-            .is_err()
-        );
-        assert!(
-            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                f64::NAN
-            )))
-            .is_err()
-        );
-        assert!(
-            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                f64::INFINITY
-            )))
-            .is_err()
-        );
-        assert_eq!(
-            i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                -9223372036854775808.0
-            ))),
-            Ok(i64::MIN)
-        );
-        assert_eq!(
-            u64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(
-                42.0
-            ))),
-            Ok(42u64)
-        );
+        // A float is never an integer, also when it has no fraction.
+        for f in [
+            42.0,
+            -9223372036854775808.0,
+            18446744073709551616.0,
+            f64::NAN,
+        ] {
+            let i = i64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(f)));
+            assert!(i.is_err());
+            let u = u64::deserialize(ContentDeserializer::<TestError>::new(Content::F64(f)));
+            assert!(u.is_err());
+        }
     }
 
     #[test]
