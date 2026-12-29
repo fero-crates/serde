@@ -1569,7 +1569,7 @@ fn identifier(name: &Code, names: &[(usize, String)], deny: bool, variants: bool
         fn expecting(&self, __f: &mut ::std::fmt::Formatter) -> ::std::fmt::Result { __f.write_str(#what) }
         fn visit_u64<__E: #de::Error>(self, __v: u64) -> ::std::result::Result<#name, __E> { match __v { #by_index _ => #bad_index, } }
         fn visit_str<__E: #de::Error>(self, __v: &str) -> ::std::result::Result<#name, __E> { match __v { #by_str _ => { #unknown_str } } }
-        fn visit_bytes<__E: #de::Error>(self, __v: &[u8]) -> ::std::result::Result<#name, __E> { match ::std::str::from_utf8(__v) { ::std::result::Result::Ok(__s) => #de::Visitor::visit_str(self, __s), ::std::result::Result::Err(_) => ::std::result::Result::Err(__E::invalid_value(#de::Unexpected::Bytes(__v), &self)), } }
+        fn visit_bytes<__E: #de::Error>(self, __v: &[u8]) -> ::std::result::Result<#name, __E> { match ::std::str::from_utf8(__v) { ::std::result::Result::Ok(__s) => #de::Visitor::visit_str(self, __s), ::std::result::Result::Err(_) => #de::Visitor::visit_str(self, &::std::string::String::from_utf8_lossy(__v)), } }
     }
 
     impl<'de> #de::Deserialize<'de> for #name {
