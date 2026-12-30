@@ -352,8 +352,8 @@ fn renamed_field(name: &str, rule: RenameRule) -> String {
     match rule {
         RenameRule::Lower | RenameRule::Snake => name.to_string(),
         RenameRule::Upper | RenameRule::ScreamingSnake => name.to_uppercase(),
-        RenameRule::Kebab => name.replace("_", "-"),
-        RenameRule::ScreamingKebab => name.to_uppercase().replace("_", "-"),
+        RenameRule::Kebab => name.replace('_', "-"),
+        RenameRule::ScreamingKebab => name.to_uppercase().replace('_', "-"),
         RenameRule::Pascal | RenameRule::Camel => {
             let mut s = String::new();
             let mut upper = true;
